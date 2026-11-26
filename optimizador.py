@@ -27,6 +27,7 @@ import subprocess
 from pathlib import Path
 
 import ejecutar_query as eq
+import respaldo as rs
 
 CARPETA_AGENTE = eq.BASE / "optimizador"
 INSTRUCCIONES = CARPETA_AGENTE / "instrucciones_agente.txt"
@@ -174,6 +175,12 @@ def _historia(carpeta: Path) -> str:
                      + (f" · plan_hash {a.get('plan_hash_value')} → {d.get('plan_hash_value')}" if comp.get("modo") != "script" else ""))
             if v:
                 L.append(f"- Validación: {'EQUIVALENTES' if v.get('equivalente') else 'NO EQUIVALENTES'} — {v.get('motivo', '')}")
+            for t in v.get("tablas") or []:
+                if t.get("equivalente") is not None:
+                    L.append(f"  - tabla creada {t['tabla']}: "
+                             + ("igual a la de la original" if t["equivalente"] else "DISTINTA a la de la original")
+                             + (f" · {t.get('solo_en_original')} filas solo en original, {t.get('solo_en_optimizada')} solo en optimizada"
+                                if not t["equivalente"] and t.get("filas_original") is not None else ""))
             for s in v.get("salidas", []):
                 L.append(f"  - {s['etiqueta']}: {'igual' if s.get('equivalente') else 'DISTINTA'}"
                          + (" (sin cambios)" if s.get("sin_cambios") else "")
@@ -316,11 +323,12 @@ def analizar(carpeta: Path, cfg) -> dict:
 
 # --------------------------------------------------------------------------- ejecutar y validar
 
-def ejecutar_y_validar(con, cfg, carpeta: Path, n: int) -> dict:
+def ejecutar_y_validar(con, cfg, carpeta: Path, n: int, aceptados: list[str] | None = None) -> dict:
+    """aceptados: objetos que la persona aceptó renombrar/borrar antes de ejecutar (ver respaldo.plan_validar)."""
     carpeta = Path(carpeta)
     it = carpeta_opt(carpeta) / f"iteracion_{n}"
     if es_script(carpeta):
-        comp = _validar_script(con, cfg, carpeta, it)
+        comp = _validar_script(con, cfg, carpeta, it, n, aceptados)
     else:
         comp = _validar_query(con, cfg, carpeta, it, n)
     _escribir_json(it / "comparacion.json", comp)
@@ -350,15 +358,30 @@ def _validar_query(con, cfg, carpeta: Path, it: Path, n: int) -> dict:
     return comp
 
 
-def _validar_script(con, cfg, carpeta: Path, it: Path) -> dict:
+def plan_tablas(con, carpeta: Path, n: int) -> dict:
+    """Qué se renombra (a _ANT) o se borra antes de ejecutar la vuelta n, para que no choque con lo que creó la original."""
+    carpeta = Path(carpeta)
+    q_opt = carpeta_opt(carpeta) / f"iteracion_{n}" / "script_optimizado.sql"
+    if not es_script(carpeta) or not q_opt.exists():
+        return {"renombrar": [], "borrar": [], "conflictos": []}
+    return rs.plan_validar(con, carpeta, q_opt.read_text(encoding="utf-8"))
+
+
+def _validar_script(con, cfg, carpeta: Path, it: Path, n: int = 0, aceptados: list[str] | None = None) -> dict:
     q_opt = it / "script_optimizado.sql"
     if not q_opt.exists():
         raise ErrorOptimizador("Esta iteración no tiene un script para ejecutar.")
     detallado = cfg.getboolean("estadisticas", "detalladas", fallback=True)
     orig = _leer_json(carpeta / "script.json")
+    texto_opt = q_opt.read_text(encoding="utf-8")
+    try:
+        renombrados = rs.preparar(con, carpeta, texto_opt, n, aceptados, orig.get("archivo") or carpeta.parent.name)
+    except rs.ErrorRespaldo as e:
+        raise ErrorOptimizador(str(e)) from None
     eq.log.info("Ejecutando el script optimizado completo (%s)...", it.name.replace("_", " "))
-    eq.ejecutar_script(con, cfg, q_opt, q_opt.read_text(encoding="utf-8"), it / "ejecucion", detallado,
-                       historial=False, paquete=False)
+    eq.ejecutar_script(con, cfg, q_opt, texto_opt, it / "ejecucion", detallado,
+                       historial=False, paquete=False, renombrados=renombrados)
+    rs.registrar_creados(con, carpeta, texto_opt)
     opt = _leer_json(it / "ejecucion" / "script.json")
     po = {x["etiqueta"]: x for x in orig.get("partes", [])}
     pp = {x["etiqueta"]: x for x in opt.get("partes", [])}
@@ -379,6 +402,7 @@ def _validar_script(con, cfg, carpeta: Path, it: Path) -> dict:
                       for e in etiquetas]
     if comp["estado_ejecucion"] != "OK":
         return comp
+    tablas = rs.comparar_tablas(con, carpeta)
 
     # Si ni el original ni el optimizado modifican datos, cada salida se compara re-ejecutando ambas
     # queries en la misma foto de datos (READ ONLY). Si alguno modifica, se comparan las salidas generadas.
@@ -429,14 +453,23 @@ def _validar_script(con, cfg, carpeta: Path, it: Path) -> dict:
         advertencias.append("El script modifica datos: las salidas se compararon con lo que generó cada ejecución "
                             "(no en la misma foto de datos). Si los datos cambiaron entre una y otra, puede haber diferencias.")
     eq_ok = all(s.get("equivalente") for s in salidas)
+    distintas = [t["tabla"] for t in tablas if t.get("equivalente") is False]
+    if distintas:
+        advertencias.append("Los CSV son iguales, pero estas tablas que crea el script quedaron distintas a las de la "
+                            "original: " + ", ".join(distintas) + ". Revísalas antes de usar la optimizada."
+                            if eq_ok else "Tablas que crea el script distintas a las de la original: " + ", ".join(distintas) + ".")
     comp["validacion"] = {
         "equivalente": eq_ok, "metodo": "sql" if directo else "csv", "salidas": salidas, "advertencias": advertencias,
+        "tablas": tablas,
+        "tablas_iguales": (not distintas) if any(t.get("equivalente") is not None for t in tablas) else None,
         "motivo": (f"Las {len(salidas)} salidas son idénticas a las del original." if eq_ok and salidas
                    else "No había salidas que comparar." if eq_ok
                    else "Hay salidas distintas: " + ", ".join(s["etiqueta"] for s in salidas if not s.get("equivalente"))
                    + ". NO usar este script."),
     }
-    comp["validacion"]["hay_muestra"] = eq.guardar_muestra(it, {s["etiqueta"]: s.pop("muestra", []) for s in salidas})
+    muestras = {s["etiqueta"]: s.pop("muestra", []) for s in salidas}
+    muestras.update({f"tabla {t['tabla']}": t.pop("muestra", None) or [] for t in tablas})
+    comp["validacion"]["hay_muestra"] = eq.guardar_muestra(it, muestras)
     (it / "validacion.txt").write_text(texto_validacion_script(comp), encoding="utf-8")
     return comp
 
@@ -458,6 +491,16 @@ def texto_validacion_script(comp: dict) -> str:
         L += [f"    aviso: {a}" for a in s.get("advertencias") or []]
         if not s.get("equivalente") and not s.get("filas_original") and s.get("motivo"):
             L.append(f"    {s['motivo']}")
+    if v.get("tablas"):
+        L += ["", "TABLAS QUE CREA EL SCRIPT (la de la optimizada contra la de la original, renombrada a _ANT):"]
+        for t in v["tablas"]:
+            marca = "IGUAL ✓" if t.get("equivalente") else ("–" if t.get("equivalente") is None else "DISTINTA ✕")
+            L.append(f"--- {t['tabla']} vs {t['respaldo']}: {marca}  {t.get('motivo', '')}")
+            if t.get("filas_original") is not None:
+                L.append(f"    filas original {t.get('filas_original')} · optimizada {t.get('filas_optimizada')} · "
+                         f"solo en original {t.get('solo_en_original')} · solo en optimizada {t.get('solo_en_optimizada')}")
+            L += [f"    columna: {d}" for d in t.get("diferencias_columnas") or []]
+            L += [f"    aviso: {a}" for a in t.get("advertencias") or []]
     if v.get("hay_muestra"):
         L += ["", "Hay una muestra de las filas distintas en diferencias_muestra.txt (queda solo en este PC: tiene datos)."]
     if v["advertencias"]:
@@ -471,7 +514,8 @@ def texto_validacion_script(comp: dict) -> str:
 # --------------------------------------------------------------------------- estado para la interfaz
 
 CAMPOS_VAL = ("equivalente", "motivo", "metodo", "filas_original", "filas_optimizada", "solo_en_original",
-              "solo_en_optimizada", "advertencias", "diferencias_columnas", "sin_cambios", "etiqueta")
+              "solo_en_optimizada", "advertencias", "diferencias_columnas", "sin_cambios", "etiqueta",
+              "tablas", "tablas_iguales")
 
 
 def estado(carpeta: Path) -> dict:
@@ -497,6 +541,12 @@ def estado(carpeta: Path) -> dict:
             "paquete": str(carpeta / "para_optimizar.md"), "iteraciones": its}
     if script:
         sc = _leer_json(carpeta / "script.json")
+        r = rs.leer(carpeta)
+        if r:
+            base["respaldo"] = {"estado": r.get("estado"), "ultima_vuelta": r.get("ultima_vuelta"),
+                                "vuelta_confirmada": r.get("vuelta_confirmada"), "inicio": r.get("inicio"),
+                                "objetos": [{"tipo": o["tipo"], "nombre": o["nombre"], "respaldo": o["respaldo"],
+                                             "filas": o.get("filas"), "mb": o.get("mb")} for o in r.get("objetos", [])]}
         base.update(modo="script", consulta=sc.get("archivo", carpeta.parent.name), inicio=sc.get("inicio"),
                     original=metricas_script(sc), salidas=sc.get("salidas", []), modifica=sc.get("modifica", []))
     else:

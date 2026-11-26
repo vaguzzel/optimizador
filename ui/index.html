@@ -283,6 +283,9 @@ details summary{cursor:pointer; color:var(--tinta-2); font-weight:600; margin:12
 .metrica span{font-size:12px; color:var(--tinta-3)}
 .avisos{margin:8px 0 10px; padding:0; list-style:none; font-size:13px; color:var(--aviso)}
 .avisos li::before{content:"✧ "}
+.lista-respaldo{margin:6px 0 12px; padding-left:20px; line-height:1.7; text-align:left}
+.lista-respaldo .tenue{font-size:13px}
+.pregunta.respaldo{background:linear-gradient(135deg,#fff8e6,#f3f1fc); border-color:#ecdcae}
 .error-txt{color:var(--error); font-size:13.5px; white-space:pre-wrap; margin:8px 0}
 .permisos{list-style:none; padding:0; margin:10px 0 0}
 .permisos li{padding:6px 0; border-bottom:1px dashed var(--linea); font-size:14px}
@@ -570,6 +573,16 @@ th.num{text-align:right}
     <div class="acciones" style="justify-content:center; margin-top:12px">
       <button class="btn btn-primario" type="button" id="btnSiConfirmar">sí, ejecutar</button>
       <button class="btn btn-suave" type="button" id="btnNoConfirmar">cancelar</button>
+    </div>
+  </div></div>
+</div>
+<div class="velo oculto" id="veloRespaldo" role="dialog" aria-modal="true" aria-labelledby="tituloRespaldo">
+  <div class="modal"><div>
+    <h3 id="tituloRespaldo">tablas de la original</h3>
+    <div id="cuerpoRespaldo"></div>
+    <div class="acciones" style="justify-content:center; margin-top:12px">
+      <button class="btn btn-primario" type="button" id="btnSiRespaldo">sí</button>
+      <button class="btn btn-suave" type="button" id="btnNoRespaldo">cancelar</button>
     </div>
   </div></div>
 </div>
@@ -1040,7 +1053,7 @@ function renderCurso() {
     return;
   }
   if (!TRAB) {
-    p.innerHTML = `<div class="tarjeta reposo">${MEDUSA}<div>nada ejecutándose por ahora</div><small>elige una o más consultas y presiona <b>ejecutar</b>. Te aviso con una notificación cuando termine ✧</small></div>`;
+    p.innerHTML = htmlRespaldosGlobal() + `<div class="tarjeta reposo">${MEDUSA}<div>nada ejecutándose por ahora</div><small>elige una o más consultas y presiona <b>ejecutar</b>. Te aviso con una notificación cuando termine ✧</small></div>`;
     return;
   }
   const t = TRAB, corriendo = t.estado === "corriendo";
@@ -1095,9 +1108,102 @@ async function optimizar(carpeta) {
   try { await api("/api/optimizar", {carpeta}); VISTA_OPT = carpeta; TRAB = null; DESDE = 0; seguir(); await cargarOptimizacion(); }
   catch (x) { aviso(x.message, "error"); }
 }
-async function validar(carpeta, n) {
-  try { await api("/api/validar", {carpeta, n}); VISTA_OPT = carpeta; TRAB = null; DESDE = 0; seguir(); }
+async function validar(carpeta, n, aceptados) {
+  try { await api("/api/validar", {carpeta, n, aceptados: aceptados || []}); VISTA_OPT = carpeta; TRAB = null; DESDE = 0; seguir(); }
   catch (x) { aviso(x.message, "error"); }
+}
+
+/* tablas que creó la original: se renombran a _ANT para que la optimizada pueda crear las suyas con el mismo nombre */
+let ACCION_RESPALDO = null;
+function abrirRespaldo(titulo, html, si, accion) {
+  $("#tituloRespaldo").textContent = titulo;
+  $("#cuerpoRespaldo").innerHTML = html;
+  $("#btnSiRespaldo").textContent = si || "sí";
+  $("#btnSiRespaldo").classList.toggle("oculto", !accion);
+  $("#btnNoRespaldo").textContent = accion ? "cancelar" : "entendido";
+  ACCION_RESPALDO = accion || null;
+  $("#veloRespaldo").classList.remove("oculto"); setTimeout(() => (accion ? $("#btnSiRespaldo") : $("#btnNoRespaldo")).focus(), 50);
+}
+const cerrarRespaldo = () => { ACCION_RESPALDO = null; $("#veloRespaldo").classList.add("oculto"); };
+$("#btnNoRespaldo").addEventListener("click", cerrarRespaldo);
+$("#veloRespaldo").addEventListener("keydown", e => { if (e.key === "Escape") cerrarRespaldo(); });
+$("#btnSiRespaldo").addEventListener("click", () => { const f = ACCION_RESPALDO; cerrarRespaldo(); if (f) f(); });
+const tamanoObj = o => [o.filas != null ? `≈${num(o.filas)} filas` : "", o.mb != null ? `${String(o.mb).replace(".", ",")} MB` : ""].filter(Boolean).join(" · ");
+
+async function prepararValidar(carpeta, n, boton) {
+  const it = (OPT_DATOS.iteraciones || []).find(x => x.n === n) || {};
+  let plan = {renombrar: [], borrar: [], conflictos: []};
+  if (OPT_DATOS.modo === "script") {
+    try { plan = await api("/api/respaldo-plan", {carpeta, n, accion: "validar"}); }
+    catch (x) { if (boton) boton.disabled = false; return aviso(x.message, "error"); }
+    if (plan.necesita_clave) { if (boton) boton.disabled = false; return pedirClave(() => prepararValidar(carpeta, n)); }
+  }
+  if (boton) boton.disabled = false;
+  if ((plan.conflictos || []).length)
+    return abrirRespaldo("todavía no se puede validar", `<ul class="lista-respaldo">${plan.conflictos.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`);
+  const aceptados = [...plan.renombrar, ...plan.borrar].map(o => `${o.owner}.${o.nombre}`);
+  if (!aceptados.length) {
+    if ((it.modifica || []).length) return abrirConfirmar([[`script optimizado (vuelta ${n})`, it.modifica]], () => validar(carpeta, n));
+    return validar(carpeta, n);
+  }
+  let h = "";
+  if (plan.renombrar.length) h += `<p class="tenue">Lo que creó la ejecución original se renombra, para que la optimizada pueda crear lo suyo con el mismo nombre y después comparar tabla por tabla:</p>
+    <ul class="lista-respaldo">${plan.renombrar.map(o => `<li><b>${esc(o.nombre)}</b> → <b>${esc(o.respaldo)}</b>
+      <span class="tenue">${esc(o.tipo === "TABLE" ? "" : o.tipo.toLowerCase())} ${esc(tamanoObj(o))}${(o.dependientes || []).length ? ` · y sus ${o.dependientes.length} índices/restricciones` : ""}</span></li>`).join("")}</ul>`;
+  if (plan.borrar.length) h += `<p class="tenue">Se borra lo que dejó la vuelta anterior (las copias <b>_ANT</b> de la original se mantienen):</p>
+    <ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.nombre)}</b> <span class="tenue">${o.tipo === "TABLE" ? "queda en la papelera de Oracle" : esc(o.tipo.toLowerCase())}</span></li>`).join("")}</ul>`;
+  if ((it.modifica || []).length) h += `<p class="tenue" style="font-size:13px">Este script modifica datos (${esc(it.modifica.join(", ").toLowerCase())}); cada sentencia queda confirmada con commit.</p>`;
+  h += `<p class="tenue" style="font-size:13px">Después eliges: <b>usar la optimizada</b> (se borran las _ANT y quedan sus tablas con el nombre original) o <b>dejar la original</b> (todo vuelve como estaba).</p>`;
+  abrirRespaldo("antes de validar", h, plan.renombrar.length ? "sí, renombrar y validar" : "sí, validar", () => validar(carpeta, n, aceptados));
+}
+
+async function resolverRespaldo(accion) {
+  const d = OPT_DATOS, carpeta = d.carpeta;
+  let plan;
+  try { plan = await api("/api/respaldo-plan", {carpeta, accion}); } catch (x) { return aviso(x.message, "error"); }
+  if (plan.necesita_clave) return pedirClave(() => resolverRespaldo(accion));
+  const it = (d.iteraciones || []).find(x => x.n === plan.vuelta) || {};
+  const v = (it.comparacion && it.comparacion.validacion) || {};
+  const distintas = (v.tablas || []).filter(t => t.equivalente === false).map(t => t.tabla);
+  let h = accion === "confirmar"
+    ? `<p class="tenue">Las tablas de la optimizada (vuelta ${plan.vuelta}) se quedan con el nombre original.</p>`
+    : `<p class="tenue">Se borra lo que creó la optimizada y lo de la original vuelve a su nombre: la base queda como la dejó la ejecución original.</p>`;
+  if (accion === "confirmar" && distintas.length) h += `<div class="veredicto error" style="font-size:14px">Ojo: los CSV son iguales, pero estas tablas quedaron distintas a las de la original: ${esc(distintas.join(", "))}</div>`;
+  if (plan.borrar.length) h += `<p class="tenue">Se borra:</p><ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.mostrar)}</b> <span class="tenue">${o.tipo === "TABLE" ? "queda en la papelera de Oracle" : esc(o.tipo.toLowerCase()) + ", se borra definitivamente"}${o.motivo ? " · " + esc(o.motivo) : ""}</span></li>`).join("")}</ul>`;
+  if (plan.renombrar.length) h += `<p class="tenue">Vuelve a su nombre:</p><ul class="lista-respaldo">${plan.renombrar.map(o => `<li><b>${esc(o.respaldo)}</b> → <b>${esc(o.nombre)}</b>${o.motivo ? ` <span class="tenue">${esc(o.motivo)}</span>` : ""}</li>`).join("")}</ul>`;
+  if (plan.papelera) h += `<p class="tenue" style="font-size:13px">Las tablas borradas se pueden recuperar mientras sigan en la papelera de Oracle (FLASHBACK TABLE … TO BEFORE DROP).</p>`;
+  if ((plan.avisos || []).length) h += `<ul class="avisos">${plan.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul>`;
+  abrirRespaldo(accion === "confirmar" ? "usar la optimizada" : "dejar la original", h,
+    accion === "confirmar" ? "sí, usar la optimizada" : "sí, dejar la original", async () => {
+      try {
+        const r = await api("/api/respaldo-aplicar", {carpeta, accion});
+        if (r.necesita_clave) return pedirClave(() => resolverRespaldo(accion));
+        aviso(accion === "confirmar" ? "Listo ✧ quedan las tablas de la optimizada con el nombre original" : "Listo ✧ la base quedó como la dejó la original", "ok");
+        (r.avisos || []).forEach(a => aviso(a, "error"));
+        await cargarOptimizacion(); cargarEstado();
+      } catch (x) { aviso(x.message, "error"); }
+    });
+}
+function htmlRespaldoPendiente(d) {
+  const r = d.respaldo;
+  if (!r || r.estado !== "pendiente") return "";
+  const it = (d.iteraciones || []).find(x => x.n === r.ultima_vuelta) || {};
+  const c = it.comparacion, v = (c && c.validacion) || {};
+  const ok = c && c.estado_ejecucion === "OK" && v.equivalente;
+  const mb = r.objetos.reduce((a, o) => a + (o.mb || 0), 0);
+  const estado = !c ? "todavía sin validar" : (c.estado_ejecucion !== "OK" ? "✕ falló al ejecutarse" : (ok ? "✓ mismos CSV" + (v.tablas_iguales === false ? " · ✕ hay tablas distintas" : (v.tablas_iguales ? " · tablas iguales" : "")) : "✕ no dio los mismos CSV"));
+  return `<div class="pregunta respaldo"><p>✧ Lo que creó la original está renombrado mientras decides${mb ? ` (${String(Math.round(mb * 10) / 10).replace(".", ",")} MB)` : ""}:</p>
+    <div class="tenue mono" style="font-size:13px; margin:-4px 0 8px">${r.objetos.map(o => esc(o.respaldo)).join(" · ")}</div>
+    <div class="tenue" style="font-size:13px; margin-bottom:10px">vuelta ${r.ultima_vuelta}: ${estado}</div>
+    <div class="acciones"><button class="btn btn-primario btn-chico" data-respaldo="confirmar" ${ok ? "" : "disabled title=\"Solo se puede usar si dio los mismos CSV que la original\""}>usar la optimizada (vuelta ${r.ultima_vuelta})</button>
+    <button class="btn btn-suave btn-chico" data-respaldo="restaurar">dejar la original</button></div></div>`;
+}
+function htmlRespaldosGlobal() {
+  const rs = (ESTADO && ESTADO.respaldos) || [];
+  if (!rs.length) return "";
+  return `<div class="pregunta respaldo" style="margin:0 0 12px"><p>✧ ${rs.length === 1 ? "Hay una comparación de tablas sin decidir" : `Hay ${rs.length} comparaciones de tablas sin decidir`}: las copias _ANT ocupan espacio.</p>
+    ${rs.map(r => `<div class="acciones" style="align-items:center; margin-top:6px"><span><b>${esc(r.consulta)}</b> <span class="tenue">${esc(r.objetos.join(", "))}${r.mb ? ` · ${String(r.mb).replace(".", ",")} MB` : ""}</span></span>
+      <button class="btn btn-suave btn-chico" data-veropt="${esc(r.carpeta)}">ver</button></div>`).join("")}</div>`;
 }
 function terminarOptimizacion() {
   VISTA_OPT = null; OPT_DATOS = null; renderCurso();
@@ -1152,6 +1258,18 @@ function htmlComparacionScript(c) {
     }
     h += `</table>`;
   }
+  const tb = v.tablas || [];
+  if (c.estado_ejecucion === "OK" && tb.length) {
+    if (v.equivalente && v.tablas_iguales === false) h += `<div class="veredicto error">✕ hay tablas distintas a las de la original: ${esc(tb.filter(t => t.equivalente === false).map(t => t.tabla).join(", "))}</div>`;
+    h += `<table class="comp"><tr><th>tabla que crea</th><th>original</th><th>optimizada</th><th>resultado</th></tr>`;
+    for (const t of tb) {
+      const res = t.equivalente ? '<span class="mejor">✓ igual</span>' : (t.equivalente == null ? '<span class="tenue">ya no la crea</span>'
+        : `<span class="peor">✕ distinta</span> <span class="tenue">${(t.diferencias_columnas || []).length ? "columnas" : `${num(t.solo_en_original)} / ${num(t.solo_en_optimizada)} filas`}</span>`);
+      h += `<tr><td><b>${esc(t.tabla)}</b> <span class="tenue">vs ${esc(t.respaldo)}</span></td><td>${t.filas_original == null ? "–" : num(t.filas_original)}</td>
+        <td>${t.filas_optimizada == null ? "–" : num(t.filas_optimizada)}</td><td>${res}</td></tr>`;
+    }
+    h += `</table>`;
+  }
   if (c.estado_ejecucion === "OK") h += `<p class="tenue" style="font-size:13px">${v.metodo === "sql" ? "Cada salida se volvió a ejecutar junto a la original, en la misma foto de datos." : "Se compararon las salidas que generó cada ejecución."} La caché de Oracle puede favorecer un poco a la segunda ejecución.</p>`;
   if ((v.advertencias || []).length) h += `<ul class="avisos">${v.advertencias.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
   return h;
@@ -1202,6 +1320,9 @@ function pintarOptimizacion() {
     }
     h += `</div>`;
   });
+  if (!corriendo) h += htmlRespaldoPendiente(d);
+  if (d.respaldo && d.respaldo.estado === "confirmada") h += `<p class="tenue" style="font-size:13px; margin-top:10px">✧ tablas: se usó la optimizada (vuelta ${d.respaldo.vuelta_confirmada}); las de la original se borraron.</p>`;
+  if (d.respaldo && d.respaldo.estado === "restaurada") h += `<p class="tenue" style="font-size:13px; margin-top:10px">✧ tablas: se dejó la original; lo de la optimizada se borró.</p>`;
   if (!its.length && !corriendo) {
     h += `<div class="pregunta"><p>✧ ${esScript ? "¿Analizar ahora el script completo con el optimizador?" : "¿Analizar ahora esta query con el optimizador?"}</p>
       <div class="acciones"><button class="btn btn-primario btn-chico" data-optimizar="${esc(d.carpeta)}">analizar</button>
@@ -1239,13 +1360,11 @@ document.addEventListener("click", async e => {
     if (ds.copilot) { try { await api("/api/copiar", {ruta: ds.copilot}); aviso("Copiado ✧ Pégalo en tu agente Optimizador de Copilot", "ok"); } catch (x) { aviso(x.message, "error"); } return; }
     if (ds.texto) { try { await api("/api/abrir-texto", {ruta: ds.texto}); } catch (x) { aviso(x.message, "error"); } return; }
     if (ds.veropt) return verOptimizacion(ds.veropt);
-    if (ds.validar) {
-      const n = Number(ds.validar), it = (OPT_DATOS.iteraciones || []).find(x => x.n === n) || {}, carpeta = OPT_DATOS.carpeta;
-      if ((it.modifica || []).length) return abrirConfirmar([[`script optimizado (vuelta ${n})`, it.modifica]], () => validar(carpeta, n));
-      b.disabled = true; return validar(carpeta, n);
-    }
+    if (ds.validar) { b.disabled = true; return prepararValidar(OPT_DATOS.carpeta, Number(ds.validar), b); }
     if (ds.terminar) return terminarOptimizacion();
   }
+  const rb = e.target.closest("[data-respaldo]");
+  if (rb) { resolverRespaldo(rb.dataset.respaldo); return; }
   const sb = e.target.closest("[data-subir]");
   if (sb) { abrirSubir(sb.dataset.subir); return; }
   const pb = e.target.closest("[data-publicar]");

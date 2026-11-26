@@ -1306,9 +1306,10 @@ def leer_dbms_output(cur) -> list[str]:
 
 
 def ejecutar_modificacion(con, cfg, archivo: Path, sql: str, carpeta: Path, nombre: str,
-                          historial: bool = True) -> dict:
+                          historial: bool = True, ya_no_existe: str | None = None) -> dict:
     """Ejecuta una sentencia que no es SELECT (DELETE, TRUNCATE, UPDATE, INSERT, DDL, BEGIN...END).
-    Si funciona hace commit; si falla hace rollback. Deja query.sql, log, resumen y estadísticas."""
+    Si funciona hace commit; si falla hace rollback. Deja query.sql, log, resumen y estadísticas.
+    ya_no_existe: texto del aviso si es un DROP de algo que se renombró a propósito (su "no existe" no es error)."""
     inicio = dt.datetime.now()
     carpeta.mkdir(parents=True, exist_ok=True)
     handler = configurar_log_archivo(carpeta / "ejecucion.log")
@@ -1356,6 +1357,10 @@ def ejecutar_modificacion(con, cfg, archivo: Path, sql: str, carpeta: Path, nomb
         if CANCELAR.is_set():
             res["estado"], res["error"] = "CANCELADA", "Cancelada por el usuario"
             log.error("Cancelada por el usuario (rollback).")
+        elif ya_no_existe and re.search(r"ORA-(00942|01418|02289|04043)", str(e)):
+            res["estado"], res["duracion_total_s"] = "OK", 0
+            res["advertencias"].append(ya_no_existe)
+            log.info("No había nada que borrar: %s", ya_no_existe)
         else:
             res["error"] = str(e)
             log.error("ERROR: %s", e)
@@ -1396,11 +1401,23 @@ def _suma(valores):
     return round(sum(v), 3) if v and len(v) == len(valores) else None
 
 
+def _objetivo_drop(sql: str) -> tuple[str | None, str] | None:
+    m = re.match(r'(?is)\s*drop\s+(?:table|index|sequence|view)\s+("[^"]+"|[A-Za-z][\w$#]*)(?:\s*\.\s*("[^"]+"|[A-Za-z][\w$#]*))?',
+                 _sin_literales_ni_comentarios(sql))
+    if not m:
+        return None
+    limpio = lambda x: x[1:-1] if x.startswith('"') else x.upper()
+    return (limpio(m.group(1)), limpio(m.group(2))) if m.group(2) else (None, limpio(m.group(1)))
+
+
 def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: bool, historial: bool = True,
-                    paquete: bool = True, avisar=None, partes=None, omitidas=None) -> list[dict]:
+                    paquete: bool = True, avisar=None, partes=None, omitidas=None,
+                    renombrados: set | None = None) -> list[dict]:
     """Ejecuta un script (varias sentencias) en orden. Cada sentencia queda en base/<etiqueta>/.
     Deja base/script.json (resumen por sentencia) y, si todo salió bien, base/para_optimizar.md
-    con el script COMPLETO para el optimizador."""
+    con el script COMPLETO para el optimizador.
+    renombrados: {(owner, nombre)} que se renombraron a _ANT antes de ejecutar; un DROP sobre ellos que diga
+    "no existe" no detiene el script."""
     if partes is None:
         omitidas = []
         partes = dividir_sentencias(texto, omitidas)
@@ -1422,7 +1439,13 @@ def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: 
             r = ejecutar_una(con, cfg, archivo, detallado, carpeta=base / etiqueta, historial=historial,
                              contexto=False, sql_texto=sql, nombre=nombre)
         else:
-            r = ejecutar_modificacion(con, cfg, archivo, sql, base / etiqueta, nombre, historial=historial)
+            aviso_drop = None
+            obj = _objetivo_drop(sql) if renombrados else None
+            if obj and any(n == obj[1] and (obj[0] is None or o == obj[0]) for o, n in renombrados):
+                aviso_drop = (f"{obj[1]} ya no existía con ese nombre: la de la ejecución original se renombró "
+                              f"a {obj[1]}_ANT para comparar.")
+            r = ejecutar_modificacion(con, cfg, archivo, sql, base / etiqueta, nombre, historial=historial,
+                                      ya_no_existe=aviso_drop)
         r["etiqueta"], r["script"] = etiqueta, str(base)
         resultados.append(r)
         if r["estado"] != "OK" and r.get("tipo") == "modificacion" and i + 1 < len(partes):

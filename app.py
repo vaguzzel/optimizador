@@ -23,6 +23,7 @@ import ejecutar_query as eq
 import optimizador as op
 import repositorio as rp
 import limpieza
+import respaldo as rs
 
 UI = eq.RECURSOS / "ui" / "index.html"
 CONSULTAS = eq.DATOS / "consultas"
@@ -57,6 +58,7 @@ class Trabajo:
         self.inicio = time.time()
         self.fin: float | None = None
         self.con = None
+        self.aceptados: list[str] = []    # objetos que la persona aceptó renombrar/borrar antes de validar
 
     def resumen(self, desde: int = 0) -> dict:
         return {
@@ -133,7 +135,7 @@ def correr(t: Trabajo):
             t.con = eq.conectar(cfg)
             if t.tipo == "validacion":
                 t.actual = nombre_de_carpeta(t.carpeta)
-                comp = op.ejecutar_y_validar(t.con, cfg, Path(t.carpeta), t.n)
+                comp = op.ejecutar_y_validar(t.con, cfg, Path(t.carpeta), t.n, t.aceptados)
                 v = comp.get("validacion") or {}
                 _notificar(cfg, "Validación terminada",
                            "Mismo resultado ✓" if v.get("equivalente") else "Revisa el resultado de la validación")
@@ -454,8 +456,29 @@ def estado_general() -> dict:
         "carpeta_consultas": str(CONSULTAS),
         "carpeta_salidas": str(eq.carpeta_salidas(cfg)),
         "github": gh,
+        "respaldos": _respaldos(cfg),
         "trabajo": TRABAJO.resumen(len(TRABAJO.lineas)) if TRABAJO else None,
     }
+
+
+def _respaldos(cfg) -> list[dict]:
+    try:
+        return rs.pendientes(eq.carpeta_salidas(cfg))
+    except Exception:
+        return []
+
+
+def _vuelta_confirmable(u: Path) -> int:
+    """La vuelta de la comparación pendiente, si dio los mismos CSV (si no, no se puede confirmar)."""
+    st = op.estado(u)
+    r = st.get("respaldo") or {}
+    n = r.get("ultima_vuelta")
+    it = next((x for x in st["iteraciones"] if x["n"] == n), None)
+    comp = (it or {}).get("comparacion") or {}
+    if comp.get("estado_ejecucion") != "OK" or not (comp.get("validacion") or {}).get("equivalente"):
+        raise ValueError(f"La vuelta {n} no dio los mismos CSV que la original: no se puede usar. "
+                         "Puedes dejar la original o pedir otra vuelta.")
+    return n
 
 
 def publicado(cfg, fila: dict) -> bool:
@@ -703,7 +726,35 @@ class Manejador(BaseHTTPRequestHandler):
 
             if ruta == "/api/validar":
                 carpeta = ruta_permitida(datos.get("carpeta", ""))
-                return self._json(iniciar(Trabajo("validacion", carpeta=str(carpeta), n=int(datos.get("n", 0)))))
+                t = Trabajo("validacion", carpeta=str(carpeta), n=int(datos.get("n", 0)))
+                t.aceptados = [str(x) for x in datos.get("aceptados") or []]
+                return self._json(iniciar(t))
+
+            if ruta in ("/api/respaldo-plan", "/api/respaldo-aplicar"):
+                # tablas que creó la original: renombrarlas antes de validar, y después confirmar o restaurar
+                if TRABAJO and TRABAJO.estado == "corriendo":
+                    return self._json({"error": "Hay algo en curso; espera a que termine."}, 400)
+                carpeta = rp.unidad(ruta_permitida(datos.get("carpeta", "")))
+                accion = datos.get("accion", "")
+                if accion not in ("validar", "confirmar", "restaurar") or (ruta.endswith("aplicar") and accion == "validar"):
+                    return self._json({"error": "Acción no válida."}, 400)
+                if accion == "confirmar":
+                    _vuelta_confirmable(carpeta)
+                cfg = eq.cargar_config()
+                try:
+                    con = eq.conectar(cfg)
+                except eq.NecesitaClave:
+                    return self._json({"necesita_clave": True})
+                try:
+                    if accion == "validar":
+                        return self._json(op.plan_tablas(con, carpeta, int(datos.get("n", 0))))
+                    if ruta.endswith("plan"):
+                        return self._json(rs.plan_resolver(con, carpeta, accion))
+                    return self._json(rs.resolver(con, carpeta, accion))
+                except rs.ErrorRespaldo as e:
+                    return self._json({"error": str(e)}, 400)
+                finally:
+                    con.close()
 
             if ruta == "/api/cancelar":
                 if TRABAJO and TRABAJO.estado == "corriendo":

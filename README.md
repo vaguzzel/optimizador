@@ -29,6 +29,9 @@ optimizada devuelva exactamente las mismas filas antes de proponerla. La evidenc
   - si el script modifica datos, compara los CSV como multiconjuntos, fila por fila;
   - y muestra antes → después (duración y lecturas). Si no es equivalente, se puede pedir otra vuelta, y el
     agente aprende de lo medido en las vueltas anteriores.
+  - si el script crea tablas, renombra las de la ejecución original a `_ANT` para que la optimizada pueda
+    crearlas con el mismo nombre, compara tabla por tabla y después deja elegir: **usar la optimizada** (solo
+    si dio el mismo resultado; se borran las `_ANT`) o **dejar la original** (todo vuelve como estaba).
 - **Sube a GitHub** con la cuenta de cada persona (GitHub CLI):
   - **evidencia** (informes, planes, métricas, optimizaciones) a un repositorio propio, con un `.gitignore`
     que bloquea los datos;
@@ -91,6 +94,7 @@ ejecutar_query.py   conexión, ejecución de queries y scripts, métricas, plan,
 optimizador.py      paquete para Claude Code, propuesta, ejecución y validación de equivalencia
 repositorio.py      GitHub: evidencia, publicar queries (byte a byte, manifest, changelog, PR) y protección de datos
 limpieza.py         limpiar ejecuciones viejas (a la Papelera)
+respaldo.py         scripts que crean tablas: renombrar a _ANT, comparar, confirmar o restaurar
 optimizador/        instrucciones del agente y reglas de equivalencia de Oracle
 ui/                 interfaz (index.html) y su letra
 build/              versión portátil e ícono
