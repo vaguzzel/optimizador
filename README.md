@@ -100,3 +100,7 @@ build/              versión portátil e ícono
 
 - Letra del título: [Chewy](https://fonts.google.com/specimen/Chewy), de Sideshow (licencia Apache 2.0).
 - Hecha por [Valentina Guzmán Elgueta](https://github.com/vaguzzel), con la ayuda de Claude Code.
+
+## Licencia
+
+[MIT](LICENSE): puedes usarla, modificarla y compartirla libremente, manteniendo el aviso de autoría.
