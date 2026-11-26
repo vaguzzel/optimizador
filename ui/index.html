@@ -1,0 +1,1781 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimizador</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gilda+Display&family=Quicksand:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --cielo-1:#b9dcf6; --cielo-2:#d8eaf9; --cielo-3:#ebf4fc; --cielo-4:#f7f9fe;
+  --marco-1:#8fc4ee; --marco-2:#b8d9f4; --marco-3:#d6dcf7;
+  --papel:#fcfeff; --papel-2:#f1f8fe; --papel-3:#e7f2fc;
+  --tinta:#3a6694; --tinta-2:#5288bb; --tinta-3:#8badcf; --tinta-4:#bcd1e6;
+  --linea:#deecf8;
+  --lila:#c79bd9; --rosa:#e4bdec;
+  --nav-1:#74b1e5; --nav-2:#8dc0ea; --nav-3:#a9cff1; --nav-4:#d1c8f3;
+  --ok:#3c8c99; --ok-fondo:#e2f3f4;
+  --error:#c2578a; --error-fondo:#fbe8f1;
+  --aviso:#a9823c; --aviso-fondo:#fbf1df;
+  --sombra:0 18px 50px -18px rgba(70,130,190,.35);
+  --serif:"Gilda Display", "Cormorant Garamond", Georgia, serif;
+  --sans:"Quicksand", "Nunito", "Segoe UI", system-ui, sans-serif;
+  --mono:"DM Mono", "Cascadia Mono", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{
+  margin:0; min-height:100vh; font-family:var(--sans); color:var(--tinta); font-size:15px;
+  background:linear-gradient(180deg,var(--cielo-1) 0%,var(--cielo-2) 30%,var(--cielo-3) 72%,var(--cielo-4) 100%) fixed;
+}
+button,input,select{font:inherit;color:inherit}
+.oculto{display:none!important}
+
+/* ---------- marco ---------- */
+.marco{
+  position:relative; z-index:1; max-width:1120px; margin:28px auto; padding:12px;
+  border-radius:30px; box-shadow:var(--sombra);
+  background:linear-gradient(160deg,var(--marco-1) 0%,var(--marco-2) 55%,var(--marco-3) 100%);
+}
+.papel{background:var(--papel); border-radius:22px; overflow:hidden; position:relative}
+.marca{position:absolute; top:-2px; right:22px; font-size:12px; color:#fff; opacity:.9; transform:translateY(-100%); padding-bottom:2px}
+
+/* ---------- cabecera ---------- */
+.cabecera{
+  position:relative; padding:26px 24px 20px; text-align:center;
+  background:
+    linear-gradient(180deg,#dcebfb 0%,#e9eefc 60%,var(--papel) 100%);
+  border-bottom:1px solid var(--linea);
+}
+@font-face{font-family:"Chewy"; src:url("/fuentes/Chewy.ttf") format("truetype"); font-display:block}
+/* título estilo sticker: relleno celeste pastel, borde blanco y contorno celeste */
+.cabecera h1{font-family:"Chewy", var(--serif); font-weight:400; font-size:60px; line-height:1.05; letter-spacing:1px; margin:0;
+  color:#a6d5f7; paint-order:stroke fill; -webkit-text-stroke:7px #fff;
+  filter:drop-shadow(2px 0 0 #8cc3ee) drop-shadow(-2px 0 0 #8cc3ee) drop-shadow(0 2px 0 #8cc3ee) drop-shadow(0 -2px 0 #8cc3ee)
+    drop-shadow(0 4px 6px rgba(90,150,210,.25))}
+.sub{display:inline-block; margin-top:8px; padding:4px 18px; border-radius:999px; background:rgba(255,255,255,.65);
+  color:var(--tinta-2); letter-spacing:2px; font-size:14px; font-weight:600}
+.deco-destellos{position:absolute; right:40px; top:22px; width:110px; height:80px; color:#93c0ec}
+.deco-destellos svg{position:absolute}
+.estado-con{
+  position:absolute; right:16px; bottom:-15px; z-index:2; display:inline-flex; align-items:center; gap:8px;
+  background:#fff; border:1px solid var(--linea); border-radius:999px; padding:5px 14px 5px 10px; font-size:13px;
+  font-weight:600; color:var(--tinta-2); cursor:pointer; box-shadow:0 4px 14px -6px rgba(50,110,180,.35);
+  max-width:calc(100% - 32px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.punto{width:9px;height:9px;border-radius:50%;background:var(--tinta-4);flex:none}
+.punto.ok{background:var(--ok); box-shadow:0 0 0 3px var(--ok-fondo)}
+.punto.falta{background:var(--lila); box-shadow:0 0 0 3px #f3e4f7}
+
+/* ---------- pestañas (botones píldora) ---------- */
+/* pestañas: cápsulas de gelatina pastel dentro de un riel hundido con rayas */
+.pestanas{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:28px 22px 6px; padding:9px; border-radius:999px;
+  border:2px solid #b7d3f2; background:repeating-linear-gradient(135deg,#eaf3fd 0 6px,#dcebfa 6px 12px);
+  box-shadow:inset 0 3px 8px rgba(70,120,190,.22), 0 2px 0 #fff}
+.pestana{position:relative; isolation:isolate; overflow:hidden; cursor:pointer; border-radius:999px; padding:11px 10px;
+  font-size:19px; font-weight:700; letter-spacing:.3px; color:var(--p-tinta); text-shadow:0 1px 0 rgba(255,255,255,.95);
+  border:2px solid color-mix(in srgb,var(--p-b) 70%,#fff);
+  background:radial-gradient(120% 90% at 50% 110%,color-mix(in srgb,var(--p-c) 55%,#fff) 0%,color-mix(in srgb,var(--p-b) 50%,#fff) 55%,#fff 100%);
+  box-shadow:inset 0 -6px 14px color-mix(in srgb,var(--p-c) 30%,transparent), 0 6px 14px -9px color-mix(in srgb,var(--p-c) 80%,transparent);
+  transition:transform .15s ease, box-shadow .15s ease, filter .15s}
+.pestana::before{content:""; position:absolute; z-index:-1; left:8%; width:55%; top:4px; height:38%; border-radius:999px;
+  background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,0))}
+.pestana::after{content:""; position:absolute; z-index:-1; right:12%; top:8px; width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.95)}
+.pestana:nth-child(1){--p-b:#8ec0f4; --p-c:#5b95e6; --p-tinta:#3d64b8}
+.pestana:nth-child(2){--p-b:#8fd6f2; --p-c:#4fb3e3; --p-tinta:#2f7fb2}
+.pestana:nth-child(3){--p-b:#a9b4f6; --p-c:#7d88e8; --p-tinta:#4f56b5}
+.pestana:nth-child(4){--p-b:#d3b0f5; --p-c:#b083e8; --p-tinta:#7a4fbf}
+.pestana:hover{transform:translateY(-1px); filter:brightness(1.03) saturate(1.1)}
+.pestana[aria-selected="true"]{border-color:var(--p-c);
+  background:radial-gradient(120% 95% at 50% 110%,color-mix(in srgb,var(--p-c) 80%,#fff) 0%,color-mix(in srgb,var(--p-b) 75%,#fff) 55%,#fff 100%);
+  box-shadow:inset 0 -6px 14px color-mix(in srgb,var(--p-c) 45%,transparent), 0 0 0 3px color-mix(in srgb,var(--p-b) 45%,transparent),
+    0 0 14px 2px color-mix(in srgb,var(--p-c) 55%,transparent)}
+.pestana:focus-visible,.btn:focus-visible,.item:focus-visible{outline:3px solid var(--lila); outline-offset:2px}
+
+/* ---------- contenido ---------- */
+.tab{display:none; padding:18px 26px 26px}
+.tab.activa{display:block; animation:aparecer .25s ease}
+@keyframes aparecer{from{opacity:0; transform:translateY(4px)} to{opacity:1; transform:none}}
+.dos-col{display:grid; grid-template-columns:minmax(0,1fr) 1px minmax(0,1.15fr); gap:26px}
+.divisor-v{background:linear-gradient(180deg,transparent,var(--linea) 10%,var(--linea) 90%,transparent)}
+.titulo-sec{display:flex; align-items:center; gap:10px; margin:6px 0 8px; font-size:25px; font-weight:700; color:var(--tinta-2)}
+.pildora{display:inline-block; padding:3px 14px; border-radius:999px; color:#fff; font-weight:600; font-size:14px;
+  background:linear-gradient(90deg,#9ccaf0,#cfbaf1)}
+/* etiquetas «sticker»: pegatina pastel con borde blanco, contorno de color y un ✧ */
+.etiqueta, .item .sello{display:inline-flex; align-items:center; gap:4px; padding:2px 10px; border-radius:999px; white-space:nowrap;
+  font-family:var(--sans); font-weight:700; font-size:12px; line-height:1.5; vertical-align:1px;
+  color:#2f5db8; background:#d6ebff; border:2px solid #fff; box-shadow:0 0 0 1.5px #9cc2f0, 0 3px 6px -2px rgba(70,120,210,.35)}
+.etiqueta::before, .item .sello::before{content:"✧"; font-size:10.5px; opacity:.8}
+.etiqueta.ok{color:#2f7d50; background:#d9f5cf; box-shadow:0 0 0 1.5px #9fd6ad, 0 3px 6px -2px rgba(60,150,90,.3)}
+.etiqueta.error{color:#b23d73; background:#ffdcea; box-shadow:0 0 0 1.5px #eeaac8, 0 3px 6px -2px rgba(200,80,130,.3)}
+.etiqueta.aviso, .item .sello{color:#94661a; background:#ffefc4; box-shadow:0 0 0 1.5px #e8c886, 0 3px 6px -2px rgba(190,140,40,.3)}
+.etiqueta.lila{color:#6a48b8; background:#ebdcff; box-shadow:0 0 0 1.5px #c3aef0, 0 3px 6px -2px rgba(120,90,200,.3)}
+.etiqueta.cancelada{color:#6f87a6; background:#eaf0f7; box-shadow:0 0 0 1.5px #c9d6e6, 0 3px 6px -2px rgba(100,120,150,.25)}
+.acento{color:var(--lila); font-weight:700}
+.firma{margin:18px 0 -6px; font-size:12px; color:var(--tinta-3); text-align:left}
+.firma a{color:var(--tinta-2); font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:4px; cursor:pointer}
+.firma a:hover{text-decoration:underline}
+.firma .gh{width:13px; height:13px}
+.tenue{color:var(--tinta-3)}
+.mono{font-family:var(--mono); font-size:13px}
+.ola{height:12px; margin:16px 0; background-repeat:repeat-x; background-size:22px 12px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='12'%3E%3Cpath d='M0 6 Q5.5 0 11 6 T22 6' fill='none' stroke='%238cc0ee' stroke-width='2'/%3E%3C/svg%3E")}
+p{line-height:1.55; margin:.4em 0}
+
+/* ---------- lista de consultas ---------- */
+.lista{display:flex; flex-direction:column; gap:2px; margin-top:10px; max-height:430px; overflow:auto; padding:2px}
+.item{display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:14px; border:1px solid transparent;
+  cursor:pointer; transition:background .15s, border-color .15s; user-select:none}
+.item:hover{background:var(--papel-2)}
+.item.sel{background:var(--papel-3); border-color:#bcd6f2}
+.check{width:22px; height:22px; border-radius:50%; border:2px solid var(--tinta-4); flex:none; display:grid; place-items:center;
+  color:#fff; font-size:12px; transition:all .15s}
+.item.sel .check{border-color:transparent; background:var(--nav-2)}
+.item .info{min-width:0; flex:1}
+.item .nombre{font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.item .meta{font-size:12.5px; color:var(--tinta-3); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.item{padding:7px 10px}
+.item .nombre{font-weight:600; font-size:14.5px}
+.item .icono{display:none}
+.item:hover .icono, .item:focus-within .icono{display:inline-flex}
+.item .sello{flex:none; font-size:11px; padding:1px 8px}
+.punto-estado{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:1px; background:var(--tinta-4)}
+.punto-estado.ok{background:var(--ok)} .punto-estado.error{background:var(--error)} .punto-estado.cancelada{background:var(--aviso)}
+.pie-lista{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:6px; font-size:13.5px}
+.pie-lista:empty{display:none}
+.item .btn-texto{display:none; padding:2px 6px}
+.item:hover .btn-texto, .item:focus-within .btn-texto{display:inline-flex}
+.cab-archivadas{display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; padding:8px 12px;
+  border-radius:12px; background:var(--papel-2); font-size:14px}
+.previa-cambio{margin-top:8px; font-size:13.5px}
+.previa-cambio details summary{cursor:pointer; color:var(--tinta)}
+.previa-cambio pre{max-height:220px; overflow:auto; margin:6px 0 0; padding:8px 10px; border-radius:12px; border:1px solid var(--linea);
+  background:var(--papel-2); font-size:12px; line-height:1.4; white-space:pre}
+.previa-cambio .mas{color:#2f8a4c} .previa-cambio .menos{color:#c0475e}
+.plan-limpieza{list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; max-height:340px; overflow:auto}
+.plan-limpieza li{border:1px solid var(--linea); border-radius:14px; padding:9px 12px; background:var(--papel-2); font-size:13.5px}
+.plan-limpieza b{font-size:14.5px}
+.grupo{margin:6px 0 4px; padding-left:8px; border-left:2px solid var(--linea)}
+.grupo-cab{display:flex; justify-content:space-between; align-items:baseline; padding:4px 10px 2px;
+  font-size:12px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:var(--tinta-3)}
+.item .nombre small{font-weight:500; color:var(--tinta-3); margin-left:6px}
+.grupo-cab span{font-weight:500; letter-spacing:0}
+.buscar{margin-top:10px; width:100%}
+.agregar{display:flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; padding:9px; border:1.5px dashed var(--linea);
+  border-radius:14px; color:var(--tinta-3); font-size:13.5px; cursor:pointer; text-align:center}
+.agregar:hover, .agregar.encima{border-color:var(--nav-2); color:var(--tinta-2); background:var(--papel-2)}
+.icono{border:none; background:transparent; cursor:pointer; color:var(--tinta-3); font-size:15px; padding:6px 8px; border-radius:10px}
+.icono:hover{background:#fff; color:var(--tinta)}
+body.sin-claude [data-optimizar]{display:none}
+.pasos-claude{margin:8px 0; padding-left:20px; line-height:1.7; font-size:14px}
+.pasos-claude code, #estadoClaude code{background:var(--papel-2); padding:1px 6px; border-radius:6px; font-size:13px; user-select:all}
+#ghCrearAyuda a{color:var(--tinta-2); font-weight:700; cursor:pointer}
+.gh-lista{display:flex; flex-direction:column; gap:8px; margin:8px 0 4px}
+.gh-item{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px;
+  border:1px solid var(--linea); border-radius:14px; background:var(--papel-2)}
+.gh-item .acciones{margin:0}
+.usos{display:flex; flex-direction:column; gap:6px; font-weight:500}
+.form .usos label.opcion{flex-direction:row; align-items:baseline; gap:8px; font-weight:500; color:var(--tinta)}
+.fuente{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 2px}
+.fuente .campo{min-width:0}
+.fuente #selFuente{flex:1 1 180px}
+.fuente #selRama{flex:0 1 120px}
+.fuente .icono{flex:none}
+.item .meta .ruta{font-family:var(--mono); font-size:11.5px}
+.modal.ancho{width:min(680px,100%)}
+.modal.ancho > div{max-height:calc(100vh - 60px); overflow:auto}
+.bloque-subir{border:1px solid var(--linea); border-radius:16px; padding:12px 14px; margin-top:12px}
+.bloque-subir > label.interruptor{font-size:16px}
+.bloque-subir .form{margin-top:8px}
+.bloque-subir.apagado .form, .bloque-subir.apagado .nota{opacity:.45; pointer-events:none}
+.nota{font-size:13px; color:var(--tinta-3); margin:6px 0 0}
+.nota.aviso{color:var(--aviso)} .nota.peligro{color:var(--error)}
+.diferencias{margin-top:6px; font-size:13.5px}
+.gh-cuenta{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 4px; font-size:15px}
+.icono:disabled{opacity:.3; cursor:default; background:transparent}
+.item.sel .check{font-weight:700; font-size:12px}
+.cola{margin-top:12px; padding:12px 12px 10px; border-radius:16px; background:var(--papel-2)}
+.cab-cola{display:flex; align-items:center; justify-content:space-between; gap:8px}
+.cab-cola b{color:var(--tinta-2); font-size:15px}
+.cab-cola small{color:var(--tinta-3); font-weight:400}
+.lista-cola{list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:5px}
+.lista-cola li{display:flex; align-items:center; gap:8px; padding:4px 4px 4px 8px; background:var(--papel); border-radius:12px;
+  border:1px solid var(--linea); cursor:grab; user-select:none}
+.lista-cola li.arrastrando{opacity:.35}
+.lista-cola li.antes{box-shadow:0 -3px 0 var(--nav-2)}
+.lista-cola li.despues{box-shadow:0 3px 0 var(--nav-2)}
+.lista-cola .num{width:22px; height:22px; border-radius:50%; background:var(--nav-2); color:#fff; display:grid; place-items:center;
+  font-size:12px; font-weight:700; flex:none}
+.lista-cola .nombre{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:14px}
+.lista-cola .icono{padding:4px 7px; font-size:14px}
+.vacio{padding:22px; text-align:center; color:var(--tinta-3); border-radius:16px; background:var(--papel-2)}
+.zona-soltar{display:block; margin-top:12px; padding:18px; text-align:center; border:2px dashed #b9d5f1; border-radius:18px;
+  color:var(--tinta-2); font-weight:600; cursor:pointer; transition:all .15s; background:rgba(242,244,254,.5)}
+.zona-soltar small{display:block; font-weight:500; color:var(--tinta-3); margin-top:2px}
+.zona-soltar.encima{border-color:var(--lila); background:#f7eefb; color:var(--lila)}
+
+/* ---------- botones ---------- */
+.acciones{display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.btn{border:none; border-radius:999px; padding:10px 20px; font-weight:600; font-size:15px; cursor:pointer;
+  transition:transform .15s, filter .15s, box-shadow .15s; display:inline-flex; align-items:center; gap:8px}
+.btn:hover:not(:disabled){transform:translateY(-1px); filter:brightness(1.04)}
+.btn:disabled{opacity:.55; filter:grayscale(.6); cursor:not-allowed}
+.btn:active:not(:disabled){transform:translateY(1px)}
+/* vidrio: degradado con reflejo (la mitad de arriba más clara), borde y texto de color */
+.btn-primario, .btn-suave, .btn-lila, .btn-peligro{border:2px solid #6f9be8; text-shadow:0 1px 0 rgba(255,255,255,.9)}
+.btn-primario{color:#2f5db8; padding:8px 26px;          /* lima: acción principal */
+  background:linear-gradient(180deg,#fbfff0 0%,#e4fbb8 46%,#c9f283 54%,#dcf9a6 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.95), inset 0 -4px 8px rgba(140,200,60,.25), 0 4px 10px -4px rgba(70,120,210,.55)}
+.btn-suave{color:#2f5db8;                               /* celeste: acciones secundarias */
+  background:linear-gradient(180deg,#f4fbff 0%,#d4ecff 46%,#aad6fb 54%,#c6e5ff 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.95), inset 0 -4px 8px rgba(70,140,220,.22), 0 4px 10px -4px rgba(70,120,210,.45)}
+.btn-lila{color:#6a48b8; border-color:#a58be6;          /* lila: alternativas */
+  background:linear-gradient(180deg,#fdf8ff 0%,#efe0ff 46%,#dcc4fb 54%,#ead9ff 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.95), inset 0 -4px 8px rgba(150,100,220,.22), 0 4px 10px -4px rgba(120,90,200,.45)}
+.btn-peligro{color:#b23d73; border-color:#e38ab0;
+  background:linear-gradient(180deg,#fff7fb 0%,#ffe1ee 46%,#ffc6dd 54%,#ffdbea 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.95), 0 4px 10px -4px rgba(200,80,130,.4)}
+.btn-primario:hover:not(:disabled), .btn-suave:hover:not(:disabled), .btn-lila:hover:not(:disabled){filter:brightness(1.04) saturate(1.12)}
+.btn-chico{padding:4px 14px; font-size:13px}
+.btn-primario.btn-chico{padding:4px 18px}
+.btn-texto{background:none; color:var(--tinta-2); padding:8px 6px; text-decoration:underline; text-decoration-color:var(--tinta-4); text-underline-offset:4px}
+
+/* ---------- panel en curso ---------- */
+.tarjeta{background:var(--papel-2); border:1px solid var(--linea); border-radius:18px; padding:16px}
+.tarjeta + .tarjeta{margin-top:12px}
+.reposo{text-align:center; padding:40px 20px; color:var(--tinta-3)}
+.reposo .medusa{width:92px; height:92px; margin:0 auto 10px; display:block}
+.cab-trabajo{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.cab-trabajo strong{font-size:17px}
+.reloj{margin-left:auto; font-family:var(--mono); color:var(--tinta-2)}
+.latido{width:14px; height:14px; border-radius:50%; background:var(--nav-2); animation:latido 1.2s ease-in-out infinite; flex:none}
+@keyframes latido{0%,100%{transform:scale(.8); opacity:.6} 50%{transform:scale(1.15); opacity:1}}
+.pasos{display:flex; flex-wrap:wrap; gap:6px; margin:12px 0}
+.paso{font-size:13px; padding:3px 10px; border-radius:999px; background:#fff; border:1px solid var(--linea); color:var(--tinta-3)}
+.paso.corriendo{border-color:var(--nav-2); color:var(--tinta)}
+.paso.ok{background:var(--ok-fondo); border-color:transparent; color:var(--ok)}
+.paso.error{background:var(--error-fondo); border-color:transparent; color:var(--error)}
+.registro{background:#fff; border:1px solid var(--linea); border-radius:14px; padding:12px 14px; font-family:var(--mono);
+  font-size:12.5px; line-height:1.6; color:#335f8f; max-height:300px; overflow:auto; white-space:pre-wrap; word-break:break-word}
+.registro .w{color:var(--aviso)} .registro .e{color:var(--error)}
+.pregunta{margin-top:12px; padding:14px 16px; border-radius:16px; background:linear-gradient(135deg,#eef5fe,#f3f1fc); border:1px solid #dbe8f7}
+.pregunta p{margin:0 0 10px; font-weight:600; color:var(--tinta)}
+.comp{width:100%; border-collapse:collapse; margin:8px 0; font-size:14px}
+.comp th{position:static; background:none; border-bottom:1px solid var(--linea); padding:6px 8px; text-align:right}
+.comp td{padding:6px 8px; border-bottom:1px solid #ebf3fc; text-align:right}
+.comp th:first-child,.comp td:first-child{text-align:left}
+.mejor{color:var(--ok); font-weight:700} .peor{color:var(--error); font-weight:700}
+.veredicto{padding:10px 12px; border-radius:12px; font-weight:600; margin:10px 0}
+.veredicto.ok{background:var(--ok-fondo); color:var(--ok)} .veredicto.error{background:var(--error-fondo); color:var(--error)}
+details.avanzado{margin-top:18px; border-top:1px dashed var(--linea); padding-top:4px}
+.tecnico{display:none} .ver-tecnico .tecnico{display:table-cell}
+.estado-linea{margin:10px 0 0; color:var(--tinta-2); font-size:14px}
+details summary{cursor:pointer; color:var(--tinta-2); font-weight:600; margin:12px 0 8px}
+.resultado{background:#fff; border:1px solid var(--linea); border-radius:16px; padding:14px 16px}
+.resultado + .resultado{margin-top:10px}
+.resultado .top{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.resultado .top strong{font-size:16px}
+.metricas{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0}
+.metrica{background:var(--papel-2); border-radius:12px; padding:8px 10px}
+.metrica b{display:block; font-size:18px; color:var(--tinta)}
+.metrica span{font-size:12px; color:var(--tinta-3)}
+.avisos{margin:8px 0 10px; padding:0; list-style:none; font-size:13px; color:var(--aviso)}
+.avisos li::before{content:"✧ "}
+.error-txt{color:var(--error); font-size:13.5px; white-space:pre-wrap; margin:8px 0}
+.permisos{list-style:none; padding:0; margin:10px 0 0}
+.permisos li{padding:6px 0; border-bottom:1px dashed var(--linea); font-size:14px}
+.permisos li:last-child{border-bottom:none}
+
+/* ---------- historial ---------- */
+.barra{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 14px}
+.campo, select.campo{border:1px solid #cfe0f4; background:#fff; border-radius:12px; padding:9px 12px; min-width:0; outline:none}
+.campo:focus{border-color:var(--nav-2); box-shadow:0 0 0 3px #deebfb}
+.tabla-cont{overflow:auto; border:1px solid var(--linea); border-radius:16px; background:#fff; max-height:520px}
+table{border-collapse:collapse; width:100%; font-size:14px}
+th{position:sticky; top:0; background:var(--papel-2); text-align:left; font-weight:600; color:var(--tinta-2); padding:10px 12px;
+  font-size:13px; border-bottom:1px solid var(--linea); white-space:nowrap}
+td{padding:9px 12px; border-bottom:1px solid #ebf3fc; white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#f9fcff}
+td.num{text-align:right; font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+
+/* ---------- formularios ---------- */
+.form{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:14px 18px; margin-top:10px}
+.form label{display:flex; flex-direction:column; gap:6px; font-size:13.5px; font-weight:600; color:var(--tinta-2)}
+.form label small{font-weight:500; color:var(--tinta-3)}
+.form .ancho{grid-column:1/-1}
+.form{align-items:start}
+/* la ayuda chica va DEBAJO del campo: así todos los campos de una fila quedan a la misma altura */
+.form label > small{order:3; font-size:12px; line-height:1.35}
+/* los interruptores, uno por línea */
+.form .interruptor{grid-column:1/-1; font-weight:600}
+.campo::placeholder{color:var(--tinta-4); opacity:1}
+#formAjustes{margin-top:14px}
+.interruptor{display:flex!important; flex-direction:row!important; align-items:center; gap:10px; cursor:pointer}
+.interruptor input{appearance:none; width:42px; height:24px; border-radius:999px; background:#d9e6f4; position:relative; cursor:pointer; transition:background .2s; flex:none; margin:0}
+.interruptor input::after{content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .2s; box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.interruptor input:checked{background:linear-gradient(90deg,#86bfec,#c3cbf4)}
+.interruptor input:checked::after{left:21px}
+.subtitulo{font-size:17px; font-weight:700; color:var(--tinta-2); margin:22px 0 4px}
+.subtitulo:first-child{margin-top:0}
+.pasos-guia{counter-reset:p; list-style:none; padding:0; margin:10px 0}
+.pasos-guia li{counter-increment:p; position:relative; padding:4px 0 10px 38px; line-height:1.5}
+.pasos-guia li::before{content:counter(p); position:absolute; left:0; top:2px; width:26px; height:26px; border-radius:50%;
+  display:grid; place-items:center; color:#fff; font-weight:700; font-size:13px; background:var(--nav-2)}
+.fila-ruta{display:flex; gap:8px} .fila-ruta .campo{flex:1}
+
+/* ---------- modal y avisos ---------- */
+.velo{position:fixed; inset:0; z-index:20; background:rgba(40,85,140,.28); backdrop-filter:blur(3px); display:grid; place-items:center; padding:16px}
+.modal{width:min(420px,100%); background:var(--papel); border-radius:24px; padding:6px; background:linear-gradient(160deg,var(--marco-1),var(--marco-3)); box-shadow:var(--sombra)}
+.modal > div{background:var(--papel); border-radius:19px; padding:22px}
+.modal h3{font-family:var(--serif); font-weight:400; font-size:28px; margin:0 0 4px; text-align:center}
+.toasts{position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:30; display:flex; flex-direction:column; gap:8px; align-items:center; width:min(520px,calc(100% - 32px))}
+.toast{background:#fff; border:1px solid var(--linea); border-left:5px solid var(--nav-2); border-radius:14px; padding:10px 16px;
+  box-shadow:0 10px 30px -12px rgba(40,90,160,.5); font-weight:600; font-size:14px; animation:aparecer .2s ease; width:100%}
+.toast.error{border-left-color:var(--error)} .toast.ok{border-left-color:var(--ok)}
+.pie{text-align:center; padding:4px 16px 22px; font-size:13px; color:var(--tinta-3)}
+.pie a{color:var(--tinta-2); cursor:pointer; text-decoration:underline; text-decoration-color:var(--tinta-4)}
+
+@media (max-width:860px){
+  .dos-col{grid-template-columns:minmax(0,1fr)}
+  .divisor-v{height:1px; background:var(--linea)}
+  .pestanas{grid-template-columns:repeat(2,1fr); border-radius:28px}
+  .deco-destellos{display:none}
+  .metricas{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:520px){
+  .marco{margin:12px 0; border-radius:22px; padding:8px}
+  .tab{padding:14px 16px 20px}
+  .cabecera h1{font-size:34px}
+  .pestana{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important; transition:none!important}}
+</style>
+</head>
+<body>
+
+<main class="marco">
+  <div class="papel">
+    <header class="cabecera">
+      <div class="deco-destellos" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" style="left:8px;top:6px"><path fill="currentColor" d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" style="left:50px;top:36px;color:#cdb3ef"><path fill="currentColor" d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" style="left:84px;top:8px"><path fill="currentColor" d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z"/></svg>
+      </div>
+      <h1>Optimizador</h1>
+      <div class="sub">⊹ ✧ ejecutar · guardar · optimizar ✧ ⊹</div>
+      <button class="estado-con" id="estadoCon"><span class="punto"></span><span>cargando…</span></button>
+    </header>
+
+    <nav class="pestanas" role="tablist">
+      <button class="pestana" role="tab" data-tab="ejecutar" aria-selected="true">ejecutar</button>
+      <button class="pestana" role="tab" data-tab="historial" aria-selected="false">historial</button>
+      <button class="pestana" role="tab" data-tab="github" aria-selected="false">github</button>
+      <button class="pestana" role="tab" data-tab="ajustes" aria-selected="false">ajustes</button>
+    </nav>
+
+    <!-- ============ EJECUTAR ============ -->
+    <section class="tab activa" id="tab-ejecutar">
+      <div class="dos-col">
+        <div>
+          <h2 class="titulo-sec">consultas</h2>
+          <span class="pildora" id="cuentaConsultas">–</span>
+          <div class="fuente oculto" id="fuenteBox">
+            <select class="campo" id="selFuente" aria-label="De dónde salen las consultas"></select>
+            <select class="campo oculto" id="selRama" aria-label="Rama"></select>
+            <button class="icono oculto" id="btnTraer" title="Traer lo último del repositorio (lo que subieron otros)" aria-label="Traer lo último">↻</button>
+          </div>
+          <p class="nota peligro oculto" id="errorFuente"></p>
+          <input class="campo buscar oculto" id="buscarConsulta" type="search" placeholder="buscar…" aria-label="Buscar consulta">
+          <div class="lista" id="listaConsultas"></div>
+          <div class="pie-lista" id="pieLista"></div>
+          <div class="cola oculto" id="cola">
+            <div class="cab-cola"><b>orden de ejecución <small>· arrastra o usa las flechas</small></b>
+              <button class="btn btn-texto btn-chico" id="btnVaciarCola">vaciar cola</button></div>
+            <ol class="lista-cola" id="listaCola"></ol>
+          </div>
+          <label class="zona-soltar agregar" id="zonaSoltar">
+            <input type="file" id="inputSql" accept=".sql,.txt" multiple hidden>
+            ＋ agregar .sql <span class="tenue">(o arrástralos aquí)</span>
+          </label>
+          <div class="ola"></div>
+          <div class="acciones">
+            <button class="btn btn-primario" id="btnEjecutar" disabled>✧ ejecutar</button>
+            <button class="btn btn-suave" id="btnProbar">probar conexión</button>
+            <button class="btn btn-texto" id="btnCarpetaConsultas">abrir carpeta</button>
+          </div>
+        </div>
+        <div class="divisor-v"></div>
+        <div>
+          <h2 class="titulo-sec" id="tituloPanel">en curso</h2>
+          <div id="panelCurso"></div>
+        </div>
+      </div>
+      <div class="firma">por: Valentina Guzmán Elgueta ·
+        <a href="#" id="lnkFirma" title="Ver el perfil en GitHub"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>@vaguzzel</a></div>
+    </section>
+
+    <!-- ============ HISTORIAL ============ -->
+    <section class="tab" id="tab-historial">
+      <h2 class="titulo-sec">historial</h2>
+      <p class="tenue">Cada ejecución queda guardada con su CSV, log y estadísticas.</p>
+      <div class="barra">
+        <select class="campo" id="filtroConsulta"><option value="">todas las consultas</option></select>
+        <select class="campo" id="filtroEstado"><option value="">todos los estados</option><option>OK</option><option>ERROR</option><option>CANCELADA</option></select>
+        <label class="interruptor" style="font-size:14px; font-weight:600; color:var(--tinta-2)"><input type="checkbox" id="verTecnico"> datos técnicos</label>
+        <button class="btn btn-suave btn-chico" id="btnRefrescarHist">actualizar</button>
+        <button class="btn btn-lila btn-chico" id="btnLimpiar" title="Deja solo la última ejecución y la última optimizada de cada consulta">limpiar ejecuciones viejas</button>
+        <button class="btn btn-texto" id="btnCarpetaSalidas">abrir carpeta de salidas</button>
+      </div>
+      <div class="tabla-cont">
+        <table id="tablaHist">
+          <thead><tr><th>fecha</th><th>consulta</th><th>estado</th><th class="num">duración</th><th class="num">filas</th><th class="num tecnico">lect. lógicas</th><th class="num tecnico">cpu</th><th class="tecnico" title="Si dice 'plan cambió', Oracle ejecutó la consulta de otra forma que la vez anterior">plan</th><th></th></tr></thead>
+          <tbody id="cuerpoHist"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ GITHUB ============ -->
+    <section class="tab" id="tab-github">
+      <div class="dos-col">
+        <div>
+          <h2 class="titulo-sec">github</h2>
+          <span class="pildora" id="ghEstado">–</span>
+          <div class="subtitulo">1 · tu cuenta</div>
+          <p id="ghFalta" class="tenue" style="display:none"></p>
+          <div id="ghCuenta" class="gh-cuenta"></div>
+          <div class="subtitulo">2 · repositorios conectados</div>
+          <div class="gh-lista" id="ghConectados"></div>
+          <div class="subtitulo">3 · conectar un repositorio</div>
+          <div class="form">
+            <label class="ancho">repositorio
+              <span class="fila-ruta">
+                <select class="campo" id="ghRepo"><option value="">— inicia sesión para ver tus repositorios —</option></select>
+                <button class="btn btn-suave btn-chico" id="btnRecargarRepos" title="Volver a leer tus repositorios">↻</button>
+              </span>
+              <small id="ghCrearAyuda"></small>
+            </label>
+            <div class="ancho usos">
+              <label class="opcion"><input type="radio" name="ghUso" value="evidencia" checked> <span><b>evidencia</b> · guarda cada ejecución con sus informes, análisis y optimizaciones (sin datos)</span></label>
+              <label class="opcion"><input type="radio" name="ghUso" value="queries"> <span><b>queries del equipo</b> · ejecutar sus queries y publicar versiones nuevas, respetando sus ramas, manifest y changelog</span></label>
+            </div>
+          </div>
+          <div class="acciones" style="margin-top:14px"><button class="btn btn-primario" id="btnConectarGh">conectar</button></div>
+          <div class="ola"></div>
+          <div class="form">
+            <label class="interruptor ancho"><input type="checkbox" id="ghAuto"> subir automáticamente la evidencia de cada ejecución exitosa (sin datos)</label>
+          </div>
+          <div class="acciones"><button class="btn btn-lila" id="btnSubirPendientes" disabled>subir pendientes</button>
+            <button class="btn btn-suave" id="btnRevisarPendientes" title="Elegir cuáles subir y sacar de la lista las que no quieres subir (no se borra nada)">revisar pendientes</button></div>
+        </div>
+        <div class="divisor-v"></div>
+        <div>
+          <h2 class="titulo-sec">cómo funciona</h2>
+          <ol class="pasos-guia">
+            <li><b>Inicia sesión con tu cuenta de GitHub.</b> Cada persona usa la suya; la herramienta no guarda contraseñas ni tokens.</li>
+            <li><b>Conecta los repositorios</b> que vas a usar: uno de <b>evidencia</b> (sugerido: <b>proceso-optimizacion-queries</b>) y los de <b>queries del equipo</b> (p. ej. <b>queries-del-equipo</b>).</li>
+            <li>Al ejecutar puedes elegir de dónde salen las consultas: la carpeta <b>consultas</b> o una rama de un repositorio del equipo.</li>
+            <li>Con <b>subir…</b> eliges qué subir y adónde: la evidencia, la query (original u optimizada) o ambas.</li>
+          </ol>
+          <p><span class="etiqueta">query al repo del equipo:</span> eliges rama y carpeta (o una nueva). Se guarda con la misma codificación y fin de línea que el archivo que reemplaza, se actualiza el SHA-256 en su manifest y se agrega una línea a su CHANGELOG. En la rama principal (p. ej. <b>main</b>) va siempre por <b>Pull Request</b>.</p>
+          <p><span class="etiqueta error">datos (CSV):</span> solo si lo pides <b>y</b> el repositorio lo permite: privado y sin bloqueo en su <code>.gitignore</code>. En el repo del equipo y en el de evidencia están bloqueados. Para saber si un resultado cambió sin subir datos, usa el <b>informe del resultado</b>: dice exactamente cuántas filas cambiaron y en qué columnas.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ AJUSTES ============ -->
+    <section class="tab" id="tab-ajustes">
+      <h2 class="titulo-sec">ajustes</h2>
+      <p class="tenue">Datos del servidor de la base de datos. El usuario y la contraseña no van aquí: cada persona los escribe al entrar.</p>
+      <form id="formAjustes" autocomplete="off">
+        <div class="subtitulo">conexión</div>
+        <div class="form">
+          <label>host <input class="campo" name="oracle.host" placeholder="10.0.0.5 o servidor.empresa.cl"></label>
+          <label>puerto <input class="campo" name="oracle.puerto" inputmode="numeric" placeholder="1521"></label>
+          <label>service name <small>lo más común</small><input class="campo" name="oracle.service_name"></label>
+          <label>sid <small>si la base se identifica por SID</small><input class="campo" name="oracle.sid"></label>
+        </div>
+        <div class="subtitulo">csv</div>
+        <div class="form">
+          <label>separador
+            <select class="campo" name="salida.separador"><option value=",">coma ( , )</option><option value=";">punto y coma ( ; ) — Excel en español</option><option value="tab">tabulación</option></select>
+          </label>
+          <label class="interruptor"><input type="checkbox" name="salida.decimal_coma"> decimales con coma (1234,56)</label>
+          <label class="interruptor"><input type="checkbox" name="estadisticas.notificar"> avisarme con una notificación al terminar</label>
+        </div>
+        <div class="subtitulo">optimizador</div>
+        <div id="estadoClaude" class="tenue" style="font-size:14px; line-height:1.6"></div>
+        <details class="avanzado" id="pasosClaude"><summary>cómo conectar tu Claude Code</summary>
+          <ol class="pasos-claude">
+            <li>Instala Claude Code: abre <b>PowerShell</b> (no hace falta como administrador) y pega:<br>
+              <code>irm https://claude.ai/install.ps1 | iex</code></li>
+            <li>Cierra PowerShell, ábrelo de nuevo, escribe <code>claude</code> y presiona Enter. Se abre el navegador:
+              inicia sesión con tu cuenta de Claude (Pro, Max, Team o Enterprise; el plan gratis no incluye Claude Code).
+              Acepta lo que pregunte la primera vez y cierra con <code>/exit</code>.</li>
+            <li>Vuelve aquí y presiona <b>volver a buscar</b>. Si aparece ✓, el botón <b>optimizar</b> ya está disponible.</li>
+          </ol>
+          <p class="tenue" style="font-size:13px">Cada análisis usa tu propia cuenta de Claude. Si tu PC bloquea la instalación, pide a TI que permita <code>claude.exe</code>.
+          Si está instalado y no lo encuentra, pon abajo la ruta completa de <code>claude.exe</code>.</p>
+        </details>
+        <div class="form" style="margin-top:8px">
+          <label class="ancho">ruta de claude.exe <small>solo si no lo encuentra solo</small><input class="campo" name="optimizador.claude" placeholder="C:\Users\tu_usuario\.local\bin\claude.exe"></label>
+        </div>
+        <div class="acciones" style="margin-top:6px"><button type="button" class="btn btn-suave btn-chico" id="btnBuscarClaude">volver a buscar</button></div>
+        <details class="avanzado"><summary>opciones avanzadas <span class="tenue">(normalmente no hay que tocarlas)</span></summary>
+        <div class="form">
+          <label class="ancho">dsn completo <small>solo si se usa un descriptor TNS completo; se ignoran host/puerto/servicio</small><input class="campo" name="oracle.dsn"></label>
+          <label>tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="oracle.timeout_minutos" inputmode="numeric"></label>
+          <label>formato de fecha <input class="campo" name="salida.formato_fecha"></label>
+          <label>filas por lote <small>más alto = más rápido en consultas grandes</small><input class="campo" name="salida.filas_por_lote" inputmode="numeric"></label>
+          <label>carpeta instant client <small>solo para modo thick</small><input class="campo" name="oracle.instant_client_dir"></label>
+          <label class="interruptor"><input type="checkbox" name="salida.encabezado"> incluir encabezados en el csv</label>
+          <label class="interruptor"><input type="checkbox" name="oracle.modo_thick"> modo thick (BD 11g o cifrado nativo)</label>
+          <label class="interruptor ancho"><input type="checkbox" name="estadisticas.detalladas"> plan de ejecución con tiempos reales por paso <span class="tenue">(útil para optimizar; agrega algo de tiempo a la consulta)</span></label>
+        </div></details>
+        <div class="ola"></div>
+        <div class="acciones"><button class="btn btn-primario" type="submit">guardar ajustes</button><button type="button" class="btn btn-suave" id="btnProbar2">probar conexión</button></div>
+      </form>
+    </section>
+
+    <footer class="pie">✧ todo se guarda en <a id="lnkSalidas">la carpeta de salidas</a> · funciona con la VPN activa o en la red de la empresa ✧</footer>
+  </div>
+</main>
+
+<div class="velo oculto" id="veloClave" role="dialog" aria-modal="true" aria-labelledby="tituloClave">
+  <div class="modal"><div>
+    <h3 id="tituloClave">ingresar</h3>
+    <p class="tenue" style="text-align:center">Con tu usuario de Oracle.<br>No se guarda: al cerrar la herramienta se borra.</p>
+    <form id="formClave" autocomplete="off">
+      <label class="tenue" style="display:block; margin-top:12px">usuario
+        <input class="campo" id="inputUsuario" style="width:100%; margin-top:4px" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <label class="tenue" style="display:block; margin:10px 0 12px">contraseña
+        <input class="campo" type="password" id="inputClave" style="width:100%; margin-top:4px" autocomplete="off"></label>
+      <div class="error-txt oculto" id="errorClave"></div>
+      <div class="acciones" style="justify-content:center">
+        <button class="btn btn-primario" type="submit" id="btnGuardarClave">ingresar</button>
+        <button class="btn btn-suave" type="button" id="btnCancelarClave">ahora no</button>
+      </div>
+    </form>
+  </div></div>
+</div>
+<div class="velo oculto" id="veloConfirmar" role="dialog" aria-modal="true" aria-labelledby="tituloConfirmar">
+  <div class="modal"><div>
+    <h3 id="tituloConfirmar">¿modificar datos?</h3>
+    <p class="tenue" style="text-align:center">Esto cambia datos en <b id="bdConfirmar"></b>:</p>
+    <ul id="listaConfirmar" style="margin:10px 0 12px; padding-left:20px; line-height:1.7"></ul>
+    <p class="tenue" style="font-size:13px">Cada sentencia se confirma (commit) al terminar bien. Si una falla, esa se deshace y no se ejecuta lo que sigue del archivo.</p>
+    <div class="acciones" style="justify-content:center; margin-top:12px">
+      <button class="btn btn-primario" type="button" id="btnSiConfirmar">sí, ejecutar</button>
+      <button class="btn btn-suave" type="button" id="btnNoConfirmar">cancelar</button>
+    </div>
+  </div></div>
+</div>
+<div class="velo oculto" id="veloSubir" role="dialog" aria-modal="true" aria-labelledby="tituloSubir">
+  <div class="modal ancho"><div>
+    <h3 id="tituloSubir">subir a github</h3>
+    <p class="tenue" style="text-align:center" id="subirQue"></p>
+    <div class="bloque-subir" id="bqEvidencia">
+      <label class="interruptor"><input type="checkbox" id="suEvidencia" checked> <span><b>informes y análisis</b> <span class="tenue">· query, plan, métricas, resumen, log, informe del resultado y optimizaciones</span></span></label>
+      <div class="form">
+        <label class="ancho">repositorio <select class="campo" id="suEvRepo"></select></label>
+        <label class="interruptor ancho"><input type="checkbox" id="suDatos" disabled> incluir CSV y archivos con datos</label>
+      </div>
+      <p class="nota" id="suDatosNota"></p>
+    </div>
+    <div class="bloque-subir apagado" id="bqQuery">
+      <label class="interruptor"><input type="checkbox" id="suQuery"> <span><b>la query</b> <span class="tenue">· a un repositorio de queries del equipo</span></span></label>
+      <div class="form">
+        <label class="ancho">versión <select class="campo" id="suVersion"></select></label>
+        <label>repositorio <select class="campo" id="suQRepo"></select></label>
+        <label>rama <select class="campo" id="suRama"></select></label>
+        <label class="ancho">carpeta <input class="campo" id="suCarpeta" list="suCarpetas" placeholder="(raíz del repositorio)"><datalist id="suCarpetas"></datalist>
+          <small id="suCarpetaNota">elige una de la lista o escribe una nueva para crearla</small></label>
+        <label class="ancho">archivo <input class="campo" id="suArchivo"></label>
+        <label class="ancho">descripción del cambio <small>será el mensaje del commit</small><input class="campo" id="suMensaje"></label>
+        <label class="interruptor ancho"><input type="checkbox" id="suChangelog" checked> agregar una entrada al CHANGELOG.md de esa carpeta (si tiene)</label>
+      </div>
+      <p class="nota" id="suQueryNota"></p>
+      <div id="suPrevia" class="previa-cambio"></div>
+      <label class="interruptor ancho oculto" id="suRaroBox"><input type="checkbox" id="suRaro"> sí, revisé el cambio y está bien</label>
+    </div>
+    <div class="acciones" style="justify-content:center; margin-top:14px">
+      <button class="btn btn-primario" type="button" id="btnSiSubir">subir</button>
+      <button class="btn btn-suave" type="button" id="btnNoSubir">cancelar</button>
+    </div>
+  </div></div>
+</div>
+<div class="velo oculto" id="veloPendientes" role="dialog" aria-modal="true" aria-labelledby="tituloPendientes">
+  <div class="modal ancho"><div>
+    <h3 id="tituloPendientes">evidencia pendiente</h3>
+    <p class="tenue" style="text-align:center">Ejecuciones que todavía no están en el repositorio de evidencia. Las que no quieras subir, sácalas de la lista: <b>no se borra nada</b> (siguen en salidas y en el historial) y puedes devolverlas cuando quieras.</p>
+    <div class="acciones" style="justify-content:space-between; margin:6px 0">
+      <label class="interruptor"><input type="checkbox" id="penTodas"> <span>marcar todas</span></label>
+      <span class="tenue" id="penCuenta"></span>
+    </div>
+    <ul class="plan-limpieza" id="penLista"></ul>
+    <details id="penDescBox" style="margin-top:10px"><summary class="tenue" id="penDescTitulo">sacadas de la lista</summary>
+      <ul class="plan-limpieza" id="penDescartadas" style="margin-top:8px"></ul></details>
+    <div class="acciones" style="justify-content:center; margin-top:14px">
+      <button class="btn btn-lila" type="button" id="btnPenSubir" disabled>subir las marcadas</button>
+      <button class="btn btn-suave" type="button" id="btnPenSacar" disabled>sacar de la lista</button>
+      <button class="btn btn-suave" type="button" id="btnPenCerrar">cerrar</button>
+    </div>
+  </div></div>
+</div>
+<div class="velo oculto" id="veloLimpiar" role="dialog" aria-modal="true" aria-labelledby="tituloLimpiar">
+  <div class="modal ancho"><div>
+    <h3 id="tituloLimpiar">limpiar ejecuciones viejas</h3>
+    <p class="tenue" style="text-align:center">De cada consulta se guarda la <b>última ejecución</b> y la <b>última versión optimizada</b> que se ejecutó (con sus CSV), y los informes de todas las vueltas. Lo demás va a la <b>Papelera</b>: se puede recuperar.</p>
+    <div class="form"><label class="ancho">consultas <select class="campo" id="limConsulta"></select></label></div>
+    <div id="limPlan" style="margin-top:10px"></div>
+    <div class="acciones" style="justify-content:center; margin-top:14px">
+      <button class="btn btn-primario" type="button" id="btnSiLimpiar" disabled>mandar a la Papelera</button>
+      <button class="btn btn-suave" type="button" id="btnNoLimpiar">cancelar</button>
+    </div>
+  </div></div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nf = new Intl.NumberFormat("es-CL");
+const nf1 = new Intl.NumberFormat("es-CL", {maximumFractionDigits:1});
+const num = v => (v === null || v === undefined || v === "") ? "–" : nf.format(Number(v));
+const seg = s => {
+  if (s === null || s === undefined || s === "") return "–";
+  s = Number(s);
+  if (s < 60) return nf1.format(s) + " s";
+  const m = Math.floor(s / 60), r = Math.round(s % 60);
+  return m < 60 ? `${m} min ${r} s` : `${Math.floor(m/60)} h ${m%60} min`;
+};
+const reloj = s => { s = Math.floor(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" : "") + String(m).padStart(2,"0") + ":" + String(x).padStart(2,"0"); };
+const hace = iso => {
+  if (!iso) return "";
+  const d = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (d < 60) return "recién";
+  if (d < 3600) return `hace ${Math.floor(d/60)} min`;
+  if (d < 86400) return `hace ${Math.floor(d/3600)} h`;
+  if (d < 86400*7) return `hace ${Math.floor(d/86400)} d`;
+  return new Date(iso).toLocaleDateString("es-CL");
+};
+const fecha = iso => { const d = new Date(iso); return isNaN(d) ? iso :
+  d.toLocaleDateString("es-CL", {day:"2-digit", month:"2-digit", year:"2-digit"}) + " " + d.toLocaleTimeString("es-CL", {hour:"2-digit", minute:"2-digit"}); };
+const tam = b => { if (b == null) return "–"; const u = ["B","KB","MB","GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return nf1.format(b) + " " + u[i]; };
+const claseEstado = e => ({OK:"ok", ERROR:"error", CANCELADA:"cancelada"}[e] || "");
+
+async function api(ruta, datos) {
+  const op = datos === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(datos)};
+  const r = await fetch(ruta, op);
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error((j && j.error) || `Error ${r.status}`);
+  return j;
+}
+function aviso(msg, tipo = "") {
+  const t = document.createElement("div");
+  t.className = "toast " + tipo; t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), tipo === "error" ? 7000 : 4000);
+}
+
+/* ---------------- estado general ---------------- */
+let VISTA_OPT = null, OPT_DATOS = null, DESCARTADOS = new Set();
+let ESTADO = null, SEL = new Set(), TRAB = null, DESDE = 0, POLL = null, TIC = null, ULTIMOS = [];
+
+async function cargarEstado() {
+  ESTADO = await api("/api/estado");
+  document.body.classList.toggle("sin-claude", !ESTADO.claude);
+  pintarClaude(ESTADO.claude, ESTADO.ruta_claude);
+  const c = ESTADO.conexion, b = $("#estadoCon");
+  if (c.faltan.length) {
+    b.innerHTML = `<span class="punto falta"></span><span>✧ falta configurar la conexión</span>`;
+  } else {
+    b.innerHTML = c.ingresado
+      ? `<span class="punto ok"></span><span>${esc(c.usuario)} @ ${esc(c.destino)} · <u>cambiar usuario</u></span>`
+      : `<span class="punto falta"></span><span>✧ ingresar con tu usuario</span>`;
+  }
+  b.title = c.faltan.length ? "Completar los datos de conexión" : (c.ingresado ? "Salir y entrar con otro usuario" : "Ingresar con tu usuario de Oracle");
+  renderConsultas();
+  pintarGithub(ESTADO.github);
+  if (ESTADO.trabajo && ESTADO.trabajo.estado === "corriendo" && !POLL) {
+    if (ESTADO.trabajo.tipo !== "ejecucion" && !VISTA_OPT) { VISTA_OPT = ESTADO.trabajo.carpeta; cargarOptimizacion(); }
+    DESDE = 0; TRAB = null; seguir();
+  }
+}
+
+const NO_MARCAR = new Set(["?", "COMMIT", "ROLLBACK", "SET", "ALTER"]);   // no son "modificar datos" para mostrar
+const archivoDe = c => (c.ruta ? c.ruta.split("/").pop() : c.nombre).replace(/\.sql$/i, "");
+const carpetasDe = c => c.ruta ? c.ruta.split("/").slice(0, -1).filter(x => x.toLowerCase() !== "queries") : [];
+function nombreHtml(c, repetidos) {
+  const a = archivoDe(c);
+  if (!repetidos.has(a.toLowerCase())) return esc(a);
+  return `${esc(carpetasDe(c).join(" / ") || a)} <small>${esc(a)}</small>`;   // p. ej. «VENTAS / reporte_01  extract»
+}
+let VER_ARCH = false, ARCH = [];
+const palabra = () => ESTADO.fuente ? {v: "ocultar", p: "ocultas", a: "ocultada"} : {v: "archivar", p: "archivadas", a: "archivada"};
+async function verArchivadas(si) {
+  VER_ARCH = si;
+  if (si) { try { ARCH = (await api("/api/archivadas", {})).archivadas; } catch (x) { aviso(x.message, "error"); VER_ARCH = false; } }
+  renderConsultas();
+}
+function renderArchivadas() {
+  const w = palabra();
+  $("#buscarConsulta").classList.add("oculto"); $("#zonaSoltar").classList.add("oculto");
+  $("#listaConsultas").innerHTML = `<div class="cab-archivadas"><b>${w.p} (${ARCH.length})</b>
+      <button class="btn btn-texto btn-chico" data-volverlista="1">← volver a la lista</button></div>` +
+    (ARCH.length ? ARCH.map(c => `<div class="item"><div class="info"><div class="nombre">${esc(archivoDe(c))}</div>
+        ${c.ruta ? `<div class="meta">${esc(carpetasDe(c).join(" / "))}</div>` : ""}</div>
+        <button class="btn btn-suave btn-chico" data-restaurar="${esc(c.nombre)}" data-ruta="${esc(c.ruta || "")}">${ESTADO.fuente ? "mostrar" : "restaurar"}</button></div>`).join("")
+      : `<div class="vacio">no hay consultas ${w.p} ✧</div>`);
+  $("#pieLista").innerHTML = ARCH.length > 1 ? `<span></span><button class="btn btn-texto btn-chico" data-restaurartodas="1">${ESTADO.fuente ? "mostrar todas" : "restaurar todas"}</button>` : "";
+}
+function pintarPieLista() {
+  const w = palabra(), n = ESTADO.archivadas || 0;
+  $("#pieLista").innerHTML = (SEL.size ? `<button class="btn btn-texto btn-chico" data-archivarsel="1">${w.v} ${SEL.size === 1 ? "la elegida" : `las ${SEL.size} elegidas`}</button>` : "<span></span>") +
+    (n ? `<button class="btn btn-texto btn-chico" data-verarch="1">ver ${w.p} (${n})</button>` : "");
+  if (!SEL.size && !n) $("#pieLista").innerHTML = "";
+}
+async function archivarCons(items, restaurar) {
+  if (!items.length) return;
+  try {
+    const r = await api("/api/archivar", {nombres: items.map(x => x.nombre), rutas: items.map(x => x.ruta).filter(Boolean), restaurar});
+    items.forEach(x => SEL.delete(x.nombre));
+    const w = palabra();
+    aviso(restaurar ? `${r.cantidad === 1 ? "Volvió" : "Volvieron"} a la lista ✧` :
+      `${r.cantidad} ${r.cantidad === 1 ? w.a : w.p} ✧ ${ESTADO.fuente ? "(siguen en el repositorio)" : "(en consultas\\archivadas, no se borró nada)"}`, "ok");
+    await cargarEstado();
+    if (VER_ARCH) await verArchivadas(true);
+  } catch (x) { aviso(x.message, "error"); }
+}
+function renderConsultas() {
+  if (VER_ARCH) { renderArchivadas(); renderCola(); return; }
+  const l = $("#listaConsultas"), cs = ESTADO.consultas;
+  const nombres = new Set(cs.map(c => c.nombre));
+  [...SEL].forEach(n => { if (!nombres.has(n)) SEL.delete(n); });
+  $("#cuentaConsultas").textContent = `${cs.length} ${cs.length === 1 ? "consulta" : "consultas"}${SEL.size ? ` · ${SEL.size} ${SEL.size === 1 ? "elegida" : "elegidas"}` : ""}`;
+  const buscar = $("#buscarConsulta");
+  buscar.classList.toggle("oculto", cs.length <= 8);
+  $("#zonaSoltar").classList.toggle("oculto", !!ESTADO.fuente);
+  const q = cs.length > 8 ? buscar.value.trim().toLowerCase() : "";
+  const visibles = cs.filter(c => !q || (c.nombre + " " + (c.ruta || "")).toLowerCase().includes(q));
+  if (!cs.length) {
+    l.innerHTML = ESTADO.fuente ? `<div class="vacio">esta rama no tiene archivos .sql ✧<br><small>prueba con otra rama o con ↻</small></div>`
+      : `<div class="vacio">todavía no hay consultas ✧<br><small>agrégalas con «＋ agregar .sql» o arrastrándolas</small></div>`;
+  } else if (!visibles.length) {
+    l.innerHTML = `<div class="vacio">nada coincide con «${esc(q)}»</div>`;
+  } else {
+    // nombres de archivo que se repiten (extract, prep...): se muestran con su carpeta
+    const cuenta = {};
+    cs.forEach(c => { const a = archivoDe(c).toLowerCase(); cuenta[a] = (cuenta[a] || 0) + 1; });
+    const repetidos = new Set(Object.keys(cuenta).filter(k => cuenta[k] > 1));
+    // grupos solo para objetos con varias consultas (con una sola, el nombre ya lo dice)
+    const objeto = c => carpetasDe(c)[0] || "";
+    const tam = {};
+    visibles.forEach(c => { tam[objeto(c)] = (tam[objeto(c)] || 0) + 1; });
+    const fila = c => {
+      const u = c.ultima;
+      const meta = u ? `<span class="punto-estado ${claseEstado(u.estado)}"></span>${hace(u.inicio)}` +
+        (u.estado === "OK" ? ` · ${num(u.filas)} filas · ${seg(u.duracion_s)}` : ` · ${esc(u.estado.toLowerCase())}`) : "";
+      const mods = (c.modifica || []).filter(t => !NO_MARCAR.has(t));
+      const sel = SEL.has(c.nombre);
+      return `<div class="item ${sel ? "sel" : ""}" tabindex="0" role="checkbox" aria-checked="${sel}" data-n="${esc(c.nombre)}" title="${esc(c.ruta || c.nombre)}">
+        <span class="check">${sel ? [...SEL].indexOf(c.nombre) + 1 : ""}</span>
+        <div class="info"><div class="nombre">${nombreHtml(c, repetidos)}</div>${meta ? `<div class="meta">${meta}</div>` : ""}</div>
+        ${mods.length ? `<span class="sello" title="Modifica datos: ${esc(mods.join(", ").toLowerCase())}">modifica</span>` : ""}
+        <button class="btn btn-texto btn-chico" data-archivar="${esc(c.nombre)}" data-ruta="${esc(c.ruta || "")}"
+          title="${c.ruta ? "Sacarla de tu lista (sigue en el repositorio; se puede volver a mostrar)" : "Sacarla de la lista: se mueve a consultas\\archivadas, no se borra"}">${c.ruta ? "ocultar" : "archivar"}</button>
+        <button class="icono" data-editar="${esc(c.nombre)}" title="${c.ruta ? "Ver una copia (el original está en el repositorio)" : "Abrir en el Bloc de notas"}">${c.ruta ? "👁" : "✎"}</button></div>`;
+    };
+    let h = "", abierto = null;
+    for (const c of visibles) {
+      const g = objeto(c), agrupa = !!g && tam[g] > 1;
+      if (abierto !== null && (!agrupa || g !== abierto)) { h += `</div>`; abierto = null; }
+      if (agrupa && abierto === null) { h += `<div class="grupo"><div class="grupo-cab">${esc(g)}<span>${tam[g]}</span></div>`; abierto = g; }
+      h += fila(c);
+    }
+    if (abierto !== null) h += `</div>`;
+    l.innerHTML = h;
+  }
+  pintarPieLista();
+  renderCola();
+  const corriendo = TRAB && TRAB.estado === "corriendo";
+  $("#btnEjecutar").disabled = !SEL.size || corriendo || ESTADO.conexion.faltan.length > 0;
+  $("#btnEjecutar").textContent = corriendo ? (TRAB.tipo === "ejecucion" ? "ejecutando…" : "optimizador trabajando…") : `✧ ejecutar${SEL.size ? ` (${SEL.size})` : ""}`;
+}
+$("#buscarConsulta").addEventListener("input", renderConsultas);
+
+$("#pieLista").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.archivarsel) archivarCons([...SEL].map(n => ESTADO.consultas.find(c => c.nombre === n)).filter(Boolean), false);
+  if (b.dataset.verarch) verArchivadas(true);
+  if (b.dataset.restaurartodas) archivarCons(ARCH, true);
+});
+$("#listaConsultas").addEventListener("click", async e => {
+  const ar = e.target.closest("[data-archivar],[data-restaurar],[data-volverlista]");
+  if (ar) {
+    e.stopPropagation();
+    if (ar.dataset.volverlista) return verArchivadas(false);
+    const item = {nombre: ar.dataset.archivar || ar.dataset.restaurar, ruta: ar.dataset.ruta};
+    return archivarCons([item], !!ar.dataset.restaurar);
+  }
+  if (VER_ARCH) return;
+  const ed = e.target.closest("[data-editar]");
+  if (ed) { e.stopPropagation(); try { await api("/api/abrir-consulta", {nombre: ed.dataset.editar}); } catch (x) { aviso(x.message, "error"); } return; }
+  const it = e.target.closest(".item"); if (!it) return;
+  const n = it.dataset.n; SEL.has(n) ? SEL.delete(n) : SEL.add(n); renderConsultas();
+});
+$("#listaConsultas").addEventListener("keydown", e => {
+  if ((e.key === " " || e.key === "Enter") && e.target.classList.contains("item")) { e.preventDefault(); e.target.click(); }
+});
+
+/* ---------------- cola: orden de ejecución ---------------- */
+function renderCola() {
+  const orden = [...SEL];
+  $("#cola").classList.toggle("oculto", !orden.length);
+  $("#listaCola").innerHTML = orden.map((n, i) => `<li draggable="true" data-n="${esc(n)}">
+    <span class="num">${i + 1}</span><span class="nombre" title="${esc(n)}">${esc((c => c ? archivoDe(c) : n)(ESTADO.consultas.find(x => x.nombre === n)))}</span>
+    <button class="icono" data-mover="-1" title="Subir" aria-label="Subir ${esc(n)}" ${i === 0 ? "disabled" : ""}>↑</button>
+    <button class="icono" data-mover="1" title="Bajar" aria-label="Bajar ${esc(n)}" ${i === orden.length - 1 ? "disabled" : ""}>↓</button>
+    <button class="icono" data-quitar title="Quitar de la cola" aria-label="Quitar ${esc(n)} de la cola">✕</button></li>`).join("");
+}
+function moverEnCola(n, destino) {
+  const orden = [...SEL].filter(x => x !== n);
+  orden.splice(Math.max(0, Math.min(destino, orden.length)), 0, n);
+  SEL = new Set(orden); renderConsultas();
+}
+$("#listaCola").addEventListener("click", e => {
+  const li = e.target.closest("li"); if (!li) return;
+  const n = li.dataset.n, b = e.target.closest("button"); if (!b) return;
+  if (b.hasAttribute("data-quitar")) { SEL.delete(n); renderConsultas(); return; }
+  if (b.dataset.mover) moverEnCola(n, [...SEL].indexOf(n) + Number(b.dataset.mover));
+});
+$("#btnVaciarCola").addEventListener("click", () => { SEL.clear(); renderConsultas(); });
+let ARRASTRADA = null;
+const limpiarMarcas = () => document.querySelectorAll("#listaCola li").forEach(x => x.classList.remove("antes", "despues"));
+$("#listaCola").addEventListener("dragstart", e => {
+  const li = e.target.closest("li"); if (!li) return;
+  ARRASTRADA = li.dataset.n; li.classList.add("arrastrando");
+  e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ARRASTRADA);
+});
+$("#listaCola").addEventListener("dragover", e => {
+  if (!ARRASTRADA) return;
+  e.preventDefault(); e.stopPropagation();
+  const li = e.target.closest("li"); limpiarMarcas(); if (!li || li.dataset.n === ARRASTRADA) return;
+  const r = li.getBoundingClientRect(); li.classList.add(e.clientY > r.top + r.height / 2 ? "despues" : "antes");
+});
+$("#listaCola").addEventListener("drop", e => {
+  if (!ARRASTRADA) return;
+  e.preventDefault(); e.stopPropagation();
+  const li = e.target.closest("li"), n = ARRASTRADA; ARRASTRADA = null; limpiarMarcas();
+  if (!li || li.dataset.n === n) { renderConsultas(); return; }
+  const r = li.getBoundingClientRect(), despues = e.clientY > r.top + r.height / 2;
+  const sinElla = [...SEL].filter(x => x !== n);
+  moverEnCola(n, sinElla.indexOf(li.dataset.n) + (despues ? 1 : 0));
+});
+$("#listaCola").addEventListener("dragend", () => { if (ARRASTRADA) { ARRASTRADA = null; renderConsultas(); } });
+
+/* ---------------- subir .sql ---------------- */
+async function subirArchivos(files) {
+  const sql = [...files].filter(f => /\.(sql|txt)$/i.test(f.name));
+  if (!sql.length) { aviso("Solo se aceptan archivos .sql", "error"); return; }
+  for (const f of sql) {
+    try {
+      const r = await api("/api/sql", {nombre: f.name.replace(/\.txt$/i, ".sql"), contenido: await f.text()});
+      SEL.add(r.nombre);
+      aviso(`${r.nombre} ${r.reemplazada ? "actualizada" : "agregada"} ✧`, "ok");
+    } catch (x) { aviso(x.message, "error"); }
+  }
+  await cargarEstado();
+}
+const zona = $("#zonaSoltar");
+["dragenter","dragover"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add("encima"); }));
+["dragleave","drop"].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove("encima"); }));
+zona.addEventListener("drop", e => { if (e.dataTransfer.files.length) subirArchivos(e.dataTransfer.files); });
+$("#inputSql").addEventListener("change", e => { subirArchivos(e.target.files); e.target.value = ""; });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length && !zona.contains(e.target)) subirArchivos(e.dataTransfer.files); });
+
+/* ---------------- ejecutar y seguir ---------------- */
+let accionTrasClave = null;
+async function ejecutar(nombres) {
+  try {
+    await api("/api/ejecutar", {archivos: nombres});
+    VISTA_OPT = null; TRAB = null; DESDE = 0; ULTIMOS = nombres; seguir();
+  } catch (x) { aviso(x.message, "error"); }
+}
+function ejecutarConAviso(nombres) {
+  const mod = nombres.map(n => [n, ((ESTADO.consultas.find(c => c.nombre === n) || {}).modifica) || []]).filter(x => x[1].length);
+  if (!mod.length) return ejecutar(nombres);
+  abrirConfirmar(mod, () => ejecutar(nombres));
+}
+function abrirConfirmar(mod, accion) {
+  $("#bdConfirmar").textContent = ESTADO.conexion.destino.split("/").pop() || "la base";
+  $("#listaConfirmar").innerHTML = mod.map(([n, t]) => `<li><b>${esc(n)}</b> <span class="tenue">(${esc(t.join(", "))})</span></li>`).join("");
+  ACCION_CONFIRMAR = accion;
+  $("#veloConfirmar").classList.remove("oculto"); setTimeout(() => $("#btnSiConfirmar").focus(), 50);
+}
+let ACCION_CONFIRMAR = null;
+const cerrarConfirmar = () => { ACCION_CONFIRMAR = null; $("#veloConfirmar").classList.add("oculto"); };
+$("#btnNoConfirmar").addEventListener("click", cerrarConfirmar);
+$("#veloConfirmar").addEventListener("keydown", e => { if (e.key === "Escape") cerrarConfirmar(); });
+$("#btnSiConfirmar").addEventListener("click", () => { const f = ACCION_CONFIRMAR; cerrarConfirmar(); if (f) f(); });
+$("#btnEjecutar").addEventListener("click", () => ejecutarConAviso([...SEL]));
+
+function seguir() {
+  clearTimeout(POLL);
+  const paso = async () => {
+    try {
+      const t = await api(`/api/trabajo?desde=${DESDE}`);
+      if (!t) return;
+      if (!TRAB || TRAB.id !== t.id) TRAB = {...t, lineas: []};
+      TRAB.lineas.push(...t.lineas); DESDE = t.total_lineas;
+      Object.assign(TRAB, {estado: t.estado, actual: t.actual, resultados: t.resultados, error: t.error, transcurrido: t.transcurrido, recibido: Date.now()});
+      Object.assign(TRAB, {tipo: t.tipo, carpeta: t.carpeta, n: t.n});
+      if (t.tipo === "ejecucion") ULTIMOS = t.archivos;
+      renderPanel();
+      if (t.estado === "corriendo") { POLL = setTimeout(paso, 700); return; }
+      POLL = null; clearInterval(TIC);
+      if (t.estado === "necesita_clave") {
+        pedirClave(() => t.tipo === "validacion" ? validar(t.carpeta, t.n) : ejecutar(t.archivos));
+      }
+      if (VISTA_OPT) await cargarOptimizacion();
+      await cargarEstado(); renderConsultas();
+      if (document.querySelector('[data-tab="historial"]').getAttribute("aria-selected") === "true") cargarHistorial();
+    } catch (x) { POLL = setTimeout(paso, 2000); }
+  };
+  POLL = setTimeout(paso, 50);
+  clearInterval(TIC);
+  TIC = setInterval(() => {
+    if (TRAB && TRAB.estado === "corriendo") { const el = $("#reloj"); if (el) el.textContent = reloj(TRAB.transcurrido + (Date.now() - TRAB.recibido) / 1000); }
+  }, 1000);
+}
+
+const MEDUSA = `<svg class="medusa" viewBox="0 0 100 100" aria-hidden="true">
+  <defs><radialGradient id="gm" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#d3e4fa"/><stop offset="1" stop-color="#93c3ef"/></radialGradient></defs>
+  <path d="M18 46 C18 22 82 22 82 46 C76 50 70 46 64 50 C58 46 52 50 46 50 C40 46 34 50 28 50 C24 46 20 50 18 46Z" fill="url(#gm)"/>
+  <g fill="none" stroke="#a6bfee" stroke-width="2.2" stroke-linecap="round">
+    <path d="M30 52 C26 62 34 70 30 82"/><path d="M42 53 C46 64 38 72 43 88"/><path d="M56 53 C52 64 60 72 56 86"/><path d="M68 52 C72 62 64 70 69 80"/></g>
+  <path d="M75 14C75.5 18 77 19.5 81 20C77 20.5 75.5 22 75 26C74.5 22 73 20.5 69 20C73 19.5 74.5 18 75 14Z" fill="#c9b4f1"/>
+  <path d="M20 66C20.4 69 21.5 70.1 24.5 70.5C21.5 70.9 20.4 72 20 75C19.6 72 18.5 70.9 15.5 70.5C18.5 70.1 19.6 69 20 66Z" fill="#9cc6f0"/></svg>`;
+
+function htmlResultado(r) {
+  const ok = r.estado === "OK";
+  let h = `<div class="resultado"><div class="top"><span class="etiqueta ${claseEstado(r.estado)}">${esc(r.estado.toLowerCase())}</span><strong>${esc(r.consulta)}</strong>${ok ? `<span class="tenue">${seg(r.duracion_total_s)}</span>` : ""}</div>`;
+  if (ok && r.tipo === "modificacion") {
+    h += `<div class="metricas">
+      <div class="metrica"><b>${esc((r.sentencia || "–").toLowerCase())}</b><span>sentencia</span></div>
+      ${r.filas_afectadas != null ? `<div class="metrica"><b>${num(r.filas_afectadas)}</b><span>filas afectadas</span></div>` : ""}
+      <div class="metrica"><b>${seg(r.duracion_total_s)}</b><span>duración</span></div></div>
+      <div class="tenue">cambios confirmados (commit) ✓</div>`;
+  } else if (ok) {
+    h += `<div class="metricas">
+      <div class="metrica"><b>${num(r.filas)}</b><span>filas</span></div>
+      <div class="metrica"><b>${seg(r.duracion_total_s)}</b><span>duración</span></div>
+      <div class="metrica"><b>${tam(r.csv_bytes)}</b><span>tamaño del csv</span></div></div>
+      ${htmlDiferencias(r.comparacion_anterior)}
+      ${r.publicado_en ? '<div class="tenue">evidencia subida a github ✓</div>' : ""}
+      <details><summary>datos técnicos</summary><div class="mono tenue" style="line-height:1.8">
+        hasta la 1ª fila: ${seg(r.tiempo_hasta_primera_fila_s)} · lecturas lógicas: ${num(r.lecturas_logicas)} · cpu: ${r.cpu_s == null ? "–" : seg(r.cpu_s)}<br>
+        sql_id ${esc(r.sql_id || "–")} · plan ${esc(r.plan_hash_value || "–")} (${esc(r.tipo_plan || "–")})</div>
+        ${r.advertencias && r.advertencias.length ? `<ul class="avisos">${r.advertencias.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+        <p class="tenue">El plan completo está en <b>plan_ejecucion.txt</b> dentro de la carpeta.</p></details>`;
+  } else if (r.error) {
+    h += `<div class="error-txt">${esc(r.error)}</div>`;
+    if (r.tipo === "modificacion") h += `<div class="tenue">esta sentencia no se aplicó (rollback)</div>`;
+  }
+  h += `<div class="acciones" style="margin-top:10px"><button class="btn btn-suave btn-chico" data-abrir="${esc(r.carpeta)}">abrir carpeta</button>`;
+  if (ok && ESTADO && ESTADO.github.conectados.length && !r.script) h += `<button class="btn btn-suave btn-chico" data-subir="${esc(r.carpeta)}">subir…</button>`;
+  h += `</div>`;
+  if (ok && r.tiene_paquete && !DESCARTADOS.has(r.carpeta)) h += `<div class="pregunta"><p>✧ ¿Quieres optimizar esta query?</p>
+    <div class="acciones"><button class="btn btn-primario btn-chico" data-optimizar="${esc(r.carpeta)}">optimizar ahora</button>
+    <button class="btn btn-suave btn-chico" data-despues="${esc(r.carpeta)}">más tarde</button>
+    <button class="btn btn-lila btn-chico" data-copilot="${esc(r.carpeta + "\\para_optimizar.md")}">copiar para Copilot</button></div></div>`;
+  return h + `</div>`;
+}
+
+function htmlResultados(rs) {
+  let h = "";
+  rs.forEach((r, i) => {
+    h += htmlResultado(r);
+    if (r.script && (i === rs.length - 1 || rs[i + 1].script !== r.script)) h += htmlPreguntaScript(r.script, rs.filter(x => x.script === r.script));
+  });
+  return h;
+}
+function htmlPreguntaScript(carpeta, partes) {
+  const todoOk = partes.every(x => x.estado === "OK");
+  const subir = todoOk && ESTADO && ESTADO.github.conectados.length
+    ? `<button class="btn btn-suave btn-chico" data-subir="${esc(carpeta)}">subir script…</button>` : "";
+  if (!todoOk || !partes.some(x => x.script_paquete) || DESCARTADOS.has(carpeta))
+    return subir ? `<div class="resultado"><div class="acciones" style="margin-top:0">${subir}</div></div>` : "";
+  const nombre = String(partes[0].consulta || "").split(" · ")[0];
+  const total = partes.reduce((a, x) => a + (Number(x.duracion_total_s) || 0), 0);
+  return `<div class="resultado"><div class="pregunta" style="margin-top:0"><p>✧ ¿Quieres optimizar el script completo <b>${esc(nombre)}</b>?</p>
+    <p class="tenue" style="font-size:13px; margin-top:2px">Las ${partes.length} sentencias van juntas al optimizador (${seg(total)} en total), como una sola unidad. Las salidas quedan separadas igual que ahora.</p>
+    <div class="acciones"><button class="btn btn-primario btn-chico" data-optimizar="${esc(carpeta)}">optimizar script</button>
+    <button class="btn btn-suave btn-chico" data-despues="${esc(carpeta)}">más tarde</button>
+    <button class="btn btn-lila btn-chico" data-copilot="${esc(carpeta + "\\para_optimizar.md")}">copiar para Copilot</button>${subir}</div></div></div>`;
+}
+
+function htmlRegistro(lineas) {
+  return lineas.map(l => {
+    const c = l.includes("✕") ? "e" : (l.includes("⚠") ? "w" : "");
+    return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+  }).join("\n");
+}
+
+function renderPanel() { if (VISTA_OPT) pintarOptimizacion(); else renderCurso(); }
+
+function renderCurso() {
+  const p = $("#panelCurso");
+  $("#tituloPanel").textContent = "en curso";
+  if (TRAB && TRAB.tipo !== "ejecucion") {
+    const nombre = TRAB.carpeta ? TRAB.carpeta.split("\\").slice(-2, -1)[0] : "";
+    p.innerHTML = `<div class="tarjeta"><div class="cab-trabajo">${TRAB.estado === "corriendo" ? '<span class="latido"></span>' : '<span class="etiqueta lila">optimizador</span>'}
+      <strong>${TRAB.estado === "corriendo" ? (TRAB.tipo === "analisis" ? "el optimizador está analizando" : "ejecutando y validando") : "optimización"} ${esc(nombre)}</strong></div>
+      <div class="acciones" style="margin-top:10px"><button class="btn btn-suave btn-chico" data-veropt="${esc(TRAB.carpeta)}">ver optimización</button></div></div>`;
+    return;
+  }
+  if (!TRAB) {
+    p.innerHTML = `<div class="tarjeta reposo">${MEDUSA}<div>nada ejecutándose por ahora</div><small>elige una o más consultas y presiona <b>ejecutar</b>. Te aviso con una notificación cuando termine ✧</small></div>`;
+    return;
+  }
+  const t = TRAB, corriendo = t.estado === "corriendo";
+  const base = c => String(c || "").split(" · ")[0], actual = base(t.actual);
+  const hechos = {};
+  for (const r of t.resultados) { const b = base(r.consulta); if (!hechos[b] || r.estado !== "OK") hechos[b] = r.estado; }
+  const pasos = t.archivos.map(n => {
+    const e = n === actual && corriendo ? null : hechos[n], cls = e ? (e === "OK" ? "ok" : "error") : (n === actual ? "corriendo" : "");
+    const ico = e ? (e === "OK" ? "✓" : "✕") : (n === actual ? "◌" : "○");
+    return `<span class="paso ${cls}">${ico} ${esc(n)}</span>`;
+  }).join("");
+  let h = `<div class="tarjeta"><div class="cab-trabajo">`;
+  if (corriendo) {
+    const i = t.archivos.indexOf(actual);
+    h += `<span class="latido"></span><strong>${t.actual ? `ejecutando ${esc(t.actual)}` : "conectando…"}</strong>
+          ${i >= 0 && t.archivos.length > 1 ? `<span class="tenue">(${i + 1} de ${t.archivos.length})</span>` : ""}
+          <span class="reloj" id="reloj">${reloj(t.transcurrido)}</span>
+          <button class="btn btn-peligro btn-chico" id="btnCancelar">cancelar</button>`;
+  } else if (t.estado === "error") {
+    h += `<span class="etiqueta error">error</span><strong>no se pudo completar</strong><span class="reloj">${reloj(t.transcurrido)}</span>`;
+  } else if (t.estado === "necesita_clave") {
+    h += `<span class="etiqueta aviso">falta ingresar</span><strong>ingresa tu usuario y contraseña para continuar</strong>`;
+  } else {
+    const ok = t.resultados.filter(r => r.estado === "OK").length;
+    h += `<span class="etiqueta ${ok === t.resultados.length ? "ok" : "aviso"}">listo</span><strong>${ok} de ${t.resultados.length} sin errores</strong><span class="reloj">${reloj(t.transcurrido)}</span>`;
+  }
+  h += `</div>`;
+  if (t.archivos.length > 1) h += `<div class="pasos">${pasos}</div>`;
+  if (corriendo) { const ult = [...t.lineas].reverse().find(l => !l.startsWith("⚠")) || "conectando…"; h += `<p class="estado-linea">${esc(ult.replace(/^\S+\s+/, ""))}</p>`; }
+  if (t.error) h += `<div class="error-txt">${esc(t.error)}</div>`;
+  if (!corriendo && ULTIMOS.length) h += `<div class="acciones"><button class="btn btn-suave btn-chico" id="btnRepetir">↻ volver a ejecutar ${ULTIMOS.length > 1 ? "las mismas" : "la misma"}</button></div>`;
+  h += `</div>`;
+  if (t.resultados.length) h += `<div style="margin-top:12px">${htmlResultados(t.resultados)}</div>`;
+  const abierto = !!document.querySelector("#detLog[open]");
+  h += `<details id="detLog" ${abierto ? "open" : ""}><summary>ver detalle de la ejecución</summary><div class="registro" id="registro">${htmlRegistro(t.lineas)}</div></details>`;
+  const r0 = $("#registro"), abajo = !r0 || (r0.scrollHeight - r0.scrollTop - r0.clientHeight < 30);
+  p.innerHTML = h;
+  const r1 = $("#registro"); if (r1 && abajo) r1.scrollTop = r1.scrollHeight;
+  const bc = $("#btnCancelar"); if (bc) bc.onclick = async () => { bc.disabled = true; bc.textContent = "cancelando…"; await api("/api/cancelar", {}); };
+  const br = $("#btnRepetir"); if (br) br.onclick = () => ejecutarConAviso(ULTIMOS);
+}
+
+/* ---------------- optimización ---------------- */
+const mismo = (a, b) => (a || "").toLowerCase().replace(/[\\/]+$/, "") === (b || "").toLowerCase().replace(/[\\/]+$/, "");
+async function verOptimizacion(carpeta) { VISTA_OPT = carpeta; OPT_DATOS = null; irA("ejecutar"); await cargarOptimizacion(); }
+async function cargarOptimizacion() {
+  try { OPT_DATOS = await api("/api/optimizacion?carpeta=" + encodeURIComponent(VISTA_OPT)); VISTA_OPT = OPT_DATOS.carpeta; }
+  catch (x) { aviso(x.message, "error"); VISTA_OPT = null; renderCurso(); return; }
+  pintarOptimizacion();
+}
+async function optimizar(carpeta) {
+  try { await api("/api/optimizar", {carpeta}); VISTA_OPT = carpeta; TRAB = null; DESDE = 0; seguir(); await cargarOptimizacion(); }
+  catch (x) { aviso(x.message, "error"); }
+}
+async function validar(carpeta, n) {
+  try { await api("/api/validar", {carpeta, n}); VISTA_OPT = carpeta; TRAB = null; DESDE = 0; seguir(); }
+  catch (x) { aviso(x.message, "error"); }
+}
+function terminarOptimizacion() {
+  VISTA_OPT = null; OPT_DATOS = null; renderCurso();
+  aviso("Queda todo guardado en la carpeta. Puedes retomarlo desde historial ✧", "ok");
+}
+const pct = (a, b) => (a == null || b == null || !Number(a)) ? "" : Math.round((b - a) / a * 100);
+function filaComp(nombre, a, b, fmt) {
+  const p = pct(a, b);
+  const cls = p === "" ? "" : (p < -2 ? "mejor" : (p > 2 ? "peor" : ""));
+  return `<tr><td>${nombre}</td><td>${a == null ? "–" : fmt(a)}</td><td>${b == null ? "–" : fmt(b)}</td><td class="${cls}">${p === "" ? "–" : (p > 0 ? "+" : "") + p + " %"}</td></tr>`;
+}
+function htmlComparacion(c) {
+  if (c.estado_ejecucion !== "OK") return `<div class="veredicto error">✕ la versión optimizada falló al ejecutarse</div><div class="error-txt">${esc(c.error_ejecucion || "")}</div>`;
+  const a = c.original || {}, o = c.optimizada || {}, v = c.validacion || {};
+  let h = v.equivalente
+    ? `<div class="veredicto ok">✓ mismo resultado: ${num(v.filas_original)} filas, 0 diferencias</div>`
+    : `<div class="veredicto error">✕ no da el mismo resultado — no uses esta versión<br><small>${num(v.solo_en_original)} filas solo en la original · ${num(v.solo_en_optimizada)} solo en la optimizada${(v.diferencias_columnas || []).length ? " · columnas distintas" : ""}</small></div>`;
+  h += `<table class="comp"><tr><th></th><th>original</th><th>optimizada</th><th>cambio</th></tr>
+    ${filaComp("duración", a.duracion_s, o.duracion_s, seg)}
+    ${filaComp("lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
+    ${filaComp("cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>
+    <p class="tenue" style="font-size:13px">La original se midió antes; la caché de Oracle puede favorecer un poco a la segunda ejecución.</p>`;
+  if ((v.advertencias || []).length) h += `<ul class="avisos">${v.advertencias.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  return h;
+}
+function htmlComparacionScript(c) {
+  const partes = c.partes || [];
+  const v = c.validacion || {}, sal = v.salidas || [], porSal = Object.fromEntries(sal.map(x => [x.etiqueta, x]));
+  let h = "";
+  if (c.estado_ejecucion !== "OK") h += `<div class="veredicto error">✕ el script optimizado falló al ejecutarse</div><div class="error-txt">${esc(c.error_ejecucion || "")}</div>`;
+  else if (v.equivalente) h += `<div class="veredicto ok">✓ mismas salidas: ${sal.length} de ${sal.length} idénticas al original</div>`;
+  else h += `<div class="veredicto error">✕ no da el mismo resultado — no uses este script<br><small>salidas distintas: ${esc(sal.filter(x => !x.equivalente).map(x => x.etiqueta).join(", "))}</small></div>`;
+  const a = c.original || {}, o = c.optimizada || {};
+  if (c.estado_ejecucion === "OK") h += `<table class="comp"><tr><th>script completo</th><th>original</th><th>optimizado</th><th>cambio</th></tr>
+    ${filaComp("duración total", a.duracion_s, o.duracion_s, seg)}
+    ${filaComp("lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
+    ${filaComp("cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>`;
+  if (partes.length) {
+    h += `<table class="comp"><tr><th>sentencia</th><th>original</th><th>optimizada</th><th>cambio</th><th>salida</th></tr>`;
+    for (const p of partes) {
+      const po = p.original || {}, pn = p.optimizada || {}, s = porSal[p.etiqueta];
+      const pc = pct(po.duracion_s, pn.duracion_s), cls = pc === "" ? "" : (pc < -2 ? "mejor" : (pc > 2 ? "peor" : ""));
+      let salida = "–";
+      if (s) salida = s.equivalente ? (s.sin_cambios ? '<span class="tenue">= sin cambios</span>' : '<span class="mejor">✓ igual</span>') : '<span class="peor">✕ distinta</span>';
+      else if ((po.tipo || pn.tipo) !== "SELECT") salida = `<span class="tenue">${po.filas_afectadas == null ? "–" : num(po.filas_afectadas)} → ${pn.filas_afectadas == null ? "–" : num(pn.filas_afectadas)} filas</span>`;
+      if (!p.optimizada) salida = '<span class="tenue">ya no está</span>';
+      if (!p.original) salida = '<span class="tenue">nueva</span>';
+      if (pn.estado && pn.estado !== "OK") salida = '<span class="peor">✕ falló</span>';
+      h += `<tr><td><b>${esc(p.etiqueta)}</b> <span class="tenue">${esc(((po.tipo || pn.tipo) || "").toLowerCase())}</span></td>
+        <td>${po.duracion_s == null ? "–" : seg(po.duracion_s)}</td><td>${pn.duracion_s == null ? "–" : seg(pn.duracion_s)}</td>
+        <td class="${cls}">${pc === "" ? "–" : (pc > 0 ? "+" : "") + pc + " %"}</td><td>${salida}</td></tr>`;
+    }
+    h += `</table>`;
+  }
+  if (c.estado_ejecucion === "OK") h += `<p class="tenue" style="font-size:13px">${v.metodo === "sql" ? "Cada salida se volvió a ejecutar junto a la original, en la misma foto de datos." : "Se compararon las salidas que generó cada ejecución."} La caché de Oracle puede favorecer un poco a la segunda ejecución.</p>`;
+  if ((v.advertencias || []).length) h += `<ul class="avisos">${v.advertencias.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  return h;
+}
+function pintarOptimizacion() {
+  const p = $("#panelCurso"); $("#tituloPanel").textContent = "optimizar";
+  const d = OPT_DATOS;
+  if (!d) { p.innerHTML = `<div class="tarjeta reposo">cargando…</div>`; return; }
+  const activo = TRAB && TRAB.tipo !== "ejecucion" && mismo(TRAB.carpeta, d.carpeta);
+  const corriendo = activo && TRAB.estado === "corriendo";
+  const esScript = d.modo === "script";
+  let h = `<div class="tarjeta"><div class="cab-trabajo"><strong>${esc(d.consulta)}</strong>
+      ${esScript ? `<span class="etiqueta lila">script completo</span>
+      <span class="tenue">original: ${seg(d.original.duracion_s)} en total · ${d.original.sentencias} sentencias · salidas: ${esc((d.salidas || []).join(", ") || "ninguna")}</span>`
+      : `<span class="tenue">original: ${seg(d.original.duracion_s)} · ${num(d.original.filas)} filas</span>`}</div>
+    <div class="acciones" style="margin-top:8px">
+      <button class="btn btn-lila btn-chico" data-copilot="${esc(d.paquete)}">copiar para Copilot</button>
+      <button class="btn btn-texto btn-chico" data-abrir="${esc(d.carpeta)}">abrir carpeta</button>
+      ${ESTADO && ESTADO.github.conectados.length ? `<button class="btn btn-suave btn-chico" data-subir="${esc(d.carpeta)}" title="Elegir qué subir: la evidencia, la query original u optimizada">subir…</button>` : ""}
+      <button class="btn btn-texto btn-chico" data-terminar="1">volver</button></div></div>`;
+  const its = d.iteraciones;
+  its.forEach((it, i) => {
+    const ultimo = i === its.length - 1;
+    const cls = it.estado.startsWith("PROPUESTA") ? "ok" : (it.estado.startsWith("REQUIERE") ? "aviso" : "cancelada");
+    h += `<div class="resultado" style="margin-top:12px"><div class="top"><span class="etiqueta lila">vuelta ${it.n}</span>
+      <span class="etiqueta ${cls}">${esc(it.estado.toLowerCase())}</span></div>
+      <p style="margin-top:8px">${esc(it.resumen || "")}</p>
+      ${it.estado.startsWith("REQUIERE") ? `<p class="tenue" style="font-size:13px">El cambio solo es seguro si se cumple una condición que el optimizador no pudo verificar: revísala en el informe antes de usarlo.</p>` : ""}
+      ${it.error_query ? `<div class="error-txt">${esc(it.error_query)}</div>` : ""}
+      ${it.comparacion ? (it.comparacion.modo === "script" ? htmlComparacionScript(it.comparacion) : htmlComparacion(it.comparacion)) : ""}
+      <div class="acciones"><button class="btn btn-texto btn-chico" data-texto="${esc(it.informe)}">ver informe completo</button>
+      ${it.tiene_query && it.archivo ? `<button class="btn btn-texto btn-chico" data-texto="${esc(it.archivo)}">ver ${esScript ? "script optimizado" : "query optimizada"}</button>` : ""}
+      ${it.comparacion ? `<button class="btn btn-texto btn-chico" data-abrir="${esc(it.carpeta)}">abrir carpeta</button>` : ""}</div>`;
+    if (ultimo && !corriendo) {
+      const v = it.comparacion && it.comparacion.validacion;
+      if (it.tiene_query && !it.comparacion) {
+        h += `<div class="pregunta"><p>✧ ${esScript ? "¿Ejecutar el script optimizado completo y validar que cada salida sea idéntica a la original?" : "¿Ejecutar la versión optimizada y validar que entregue exactamente el mismo resultado?"}</p>
+          ${(it.modifica || []).length ? `<p class="tenue" style="font-size:13px; margin-top:2px">Ojo: este script modifica datos (${esc(it.modifica.join(", ").toLowerCase())}); cada sentencia queda confirmada con commit.</p>` : ""}
+          <div class="acciones"><button class="btn btn-primario btn-chico" data-validar="${it.n}">sí, ejecutar y validar</button>
+          <button class="btn btn-suave btn-chico" data-terminar="1">más tarde</button></div></div>`;
+      } else {
+        const txt = v && v.equivalente ? "¿Hacer otra vuelta para intentar mejorar más?"
+          : (it.comparacion ? "No sirvió esta versión. ¿Pedir una nueva propuesta al optimizador?" : "¿Pedir otra vuelta al optimizador?");
+        h += `<div class="pregunta"><p>✧ ${txt}</p>
+          <div class="acciones"><button class="btn btn-lila btn-chico" data-optimizar="${esc(d.carpeta)}">otra vuelta</button>
+          <button class="btn btn-suave btn-chico" data-terminar="1">terminar</button></div></div>`;
+      }
+    }
+    h += `</div>`;
+  });
+  if (!its.length && !corriendo) {
+    h += `<div class="pregunta"><p>✧ ${esScript ? "¿Analizar ahora el script completo con el optimizador?" : "¿Analizar ahora esta query con el optimizador?"}</p>
+      <div class="acciones"><button class="btn btn-primario btn-chico" data-optimizar="${esc(d.carpeta)}">analizar</button>
+      <button class="btn btn-suave btn-chico" data-terminar="1">más tarde</button></div></div>`;
+  }
+  if (activo) {
+    const ult = [...TRAB.lineas].reverse().find(l => !l.startsWith("⚠")) || "";
+    h += `<div class="tarjeta" style="margin-top:12px"><div class="cab-trabajo">`;
+    if (corriendo) h += `<span class="latido"></span><strong>${TRAB.tipo === "analisis" ? "el optimizador está analizando…" : "ejecutando y validando…"}</strong>
+        <span class="reloj" id="reloj">${reloj(TRAB.transcurrido)}</span>
+        ${TRAB.tipo === "validacion" ? '<button class="btn btn-peligro btn-chico" id="btnCancelar">cancelar</button>' : ""}`;
+    else if (TRAB.estado === "error") h += `<span class="etiqueta error">error</span><strong>no se pudo completar</strong>`;
+    else h += `<span class="etiqueta ok">listo</span><strong>${TRAB.tipo === "analisis" ? "análisis terminado" : "validación terminada"}</strong>`;
+    h += `</div>`;
+    if (corriendo) h += `<p class="estado-linea">${esc(ult.replace(/^\S+\s+/, ""))}</p>${TRAB.tipo === "analisis" ? `<p class="tenue" style="font-size:13px">Suele tardar entre ${esScript ? "2 y 8" : "1 y 5"} minutos. Puedes seguir usando la herramienta; te aviso al terminar.</p>` : ""}`;
+    if (TRAB.error) h += `<div class="error-txt">${esc(TRAB.error)}</div>`;
+    const abierto = !!document.querySelector("#detLog[open]");
+    h += `<details id="detLog" ${abierto ? "open" : ""}><summary>ver detalle</summary><div class="registro" id="registro">${htmlRegistro(TRAB.lineas)}</div></details></div>`;
+  }
+  const r0 = $("#registro"), abajo = !r0 || (r0.scrollHeight - r0.scrollTop - r0.clientHeight < 30);
+  p.innerHTML = h;
+  const r1 = $("#registro"); if (r1 && abajo) r1.scrollTop = r1.scrollHeight;
+  const bc = $("#btnCancelar"); if (bc) bc.onclick = async () => { bc.disabled = true; bc.textContent = "cancelando…"; await api("/api/cancelar", {}); };
+}
+
+/* acciones delegadas: abrir carpeta / publicar */
+document.addEventListener("click", async e => {
+  const a = e.target.closest("[data-abrir]");
+  if (a) { try { await api("/api/abrir", {ruta: a.dataset.abrir}); } catch (x) { aviso(x.message, "error"); } return; }
+  const b = e.target.closest("[data-optimizar],[data-despues],[data-copilot],[data-texto],[data-veropt],[data-validar],[data-terminar]");
+  if (b) {
+    const ds = b.dataset;
+    if (ds.optimizar) { b.disabled = true; return optimizar(ds.optimizar); }
+    if (ds.despues) { DESCARTADOS.add(ds.despues); renderPanel(); aviso("Listo. Queda todo en la carpeta; puedes optimizarla después desde historial ✧", "ok"); return; }
+    if (ds.copilot) { try { await api("/api/copiar", {ruta: ds.copilot}); aviso("Copiado ✧ Pégalo en tu agente Optimizador de Copilot", "ok"); } catch (x) { aviso(x.message, "error"); } return; }
+    if (ds.texto) { try { await api("/api/abrir-texto", {ruta: ds.texto}); } catch (x) { aviso(x.message, "error"); } return; }
+    if (ds.veropt) return verOptimizacion(ds.veropt);
+    if (ds.validar) {
+      const n = Number(ds.validar), it = (OPT_DATOS.iteraciones || []).find(x => x.n === n) || {}, carpeta = OPT_DATOS.carpeta;
+      if ((it.modifica || []).length) return abrirConfirmar([[`script optimizado (vuelta ${n})`, it.modifica]], () => validar(carpeta, n));
+      b.disabled = true; return validar(carpeta, n);
+    }
+    if (ds.terminar) return terminarOptimizacion();
+  }
+  const sb = e.target.closest("[data-subir]");
+  if (sb) { abrirSubir(sb.dataset.subir); return; }
+  const pb = e.target.closest("[data-publicar]");
+  if (pb) {
+    pb.disabled = true; pb.textContent = "subiendo…";
+    const txt = pb.textContent;
+    try { await api("/api/publicar", {carpeta: pb.dataset.publicar}); pb.textContent = "subido ✓"; aviso(`Subido a ${ESTADO.github.repositorio} ✧ (sin los CSV)`, "ok"); cargarEstado(); }
+    catch (x) { pb.disabled = false; pb.textContent = txt; aviso(x.message, "error"); }
+  }
+});
+
+/* ---------------- probar conexión ---------------- */
+async function probar(boton) {
+  const txt = boton.textContent; boton.disabled = true; boton.textContent = "probando…";
+  try {
+    const r = await api("/api/probar", {});
+    if (r.necesita_clave) { pedirClave(() => probar(boton)); return; }
+    irA("ejecutar");
+    TRAB = null; VISTA_OPT = null; $("#tituloPanel").textContent = "en curso";
+    $("#panelCurso").innerHTML = `<div class="tarjeta"><div class="cab-trabajo"><span class="etiqueta ok">conectado</span><strong>${esc(r.bd)}</strong><span class="tenue">Oracle ${esc(r.version)}</span></div>
+      <p style="margin-top:8px">✧ todo listo para ejecutar consultas.</p>
+      <details><summary>datos técnicos y permisos</summary>
+      <p class="tenue">usuario ${esc(r.usuario)} · servidor ${esc(r.servidor || "–")}</p>
+      <ul class="permisos">${r.permisos.map(x => `<li>${x.ok ? '<span class="etiqueta ok">ok</span>' : '<span class="etiqueta aviso">sin acceso</span>'} ${esc(x.nombre)}${x.detalle ? `<div class="tenue mono">${esc(x.detalle)}</div>` : ""}</li>`).join("")}</ul>
+      ${r.permisos.some(x => !x.ok) ? `<p class="tenue" style="margin-top:10px">Funciona igual. Para ver el plan <b>real</b>, pide al DBA permiso <span class="mono">SELECT</span> sobre las vistas marcadas (o el rol <span class="mono">SELECT_CATALOG_ROLE</span>).</p>` : ""}</details></div>`;
+    aviso("Conexión OK ✧", "ok"); cargarEstado();
+  } catch (x) {
+    irA("ejecutar"); TRAB = null;
+    $("#panelCurso").innerHTML = `<div class="tarjeta"><div class="cab-trabajo"><span class="etiqueta error">sin conexión</span><strong>no se pudo conectar</strong></div><div class="error-txt">${esc(x.message)}</div></div>`;
+  } finally { boton.disabled = false; boton.textContent = txt; }
+}
+$("#btnProbar").addEventListener("click", e => probar(e.currentTarget));
+$("#btnProbar2").addEventListener("click", e => probar(e.currentTarget));
+
+/* ---------------- contraseña ---------------- */
+function pedirClave(despues) {
+  accionTrasClave = despues || null;
+  $("#errorClave").classList.add("oculto"); $("#inputClave").value = "";
+  $("#veloClave").classList.remove("oculto");
+  setTimeout(() => ($("#inputUsuario").value ? $("#inputClave") : $("#inputUsuario")).focus(), 50);
+}
+const cerrarClave = () => { $("#inputClave").value = ""; $("#veloClave").classList.add("oculto"); };
+$("#btnCancelarClave").addEventListener("click", cerrarClave);
+$("#veloClave").addEventListener("keydown", e => { if (e.key === "Escape") cerrarClave(); });
+$("#formClave").addEventListener("submit", async e => {
+  e.preventDefault();
+  const b = $("#btnGuardarClave"); b.disabled = true; b.textContent = "conectando…";
+  try {
+    const r = await api("/api/ingresar", {usuario: $("#inputUsuario").value, clave: $("#inputClave").value});
+    cerrarClave(); aviso(`Conectado como ${r.usuario} ✧`, "ok"); await cargarEstado();
+    if (accionTrasClave) { const f = accionTrasClave; accionTrasClave = null; f(); }
+  } catch (x) { $("#errorClave").textContent = x.message; $("#errorClave").classList.remove("oculto"); }
+  finally { b.disabled = false; b.textContent = "ingresar"; }
+});
+
+/* ---------------- historial ---------------- */
+let HIST = [];
+async function cargarHistorial() {
+  try { HIST = await api("/api/historial"); } catch (x) { aviso(x.message, "error"); return; }
+  const sel = $("#filtroConsulta"), actual = sel.value;
+  const nombres = [...new Set(HIST.map(f => f.consulta))].sort();
+  sel.innerHTML = `<option value="">todas las consultas</option>` + nombres.map(n => `<option ${n === actual ? "selected" : ""}>${esc(n)}</option>`).join("");
+  renderHistorial();
+}
+function renderHistorial() {
+  const fc = $("#filtroConsulta").value, fe = $("#filtroEstado").value;
+  const filas = HIST.filter(f => (!fc || f.consulta === fc) && (!fe || f.estado === fe));
+  const pub = ESTADO && ESTADO.github.conectados.length, vistos = new Set(), subidos = new Set();
+  const botonOpt = f => {
+    if (f.script) {
+      if (vistos.has(f.script) || !f.script_paquete) return "";
+      vistos.add(f.script);
+      return `<button class="btn btn-suave btn-chico" data-veropt="${esc(f.script)}" title="Optimiza todas las sentencias del archivo juntas">optimizar script${f.script_iteraciones ? ` (${f.script_iteraciones})` : ""}</button>`;
+    }
+    return f.estado === "OK" && f.existe && f.tiene_paquete ? `<button class="btn btn-suave btn-chico" data-veropt="${esc(f.carpeta)}">optimizar${f.iteraciones ? ` (${f.iteraciones})` : ""}</button>` : "";
+  };
+  $("#cuerpoHist").innerHTML = filas.length ? filas.map(f => `<tr>
+    <td>${esc(fecha(f.inicio))}</td><td><b>${esc(f.consulta)}</b></td>
+    <td><span class="etiqueta ${claseEstado(f.estado)}" title="${esc(f.error)}">${esc(f.estado.toLowerCase())}</span></td>
+    <td class="num">${seg(f.duracion_s)}</td><td class="num">${num(f.filas)}</td><td class="num tecnico">${num(f.lecturas_logicas)}</td>
+    <td class="num tecnico">${f.cpu_s === "" ? "–" : seg(f.cpu_s)}</td>
+    <td class="mono tecnico">${esc(f.plan_hash_value || "–")} ${f.plan_cambio ? '<span class="etiqueta lila">plan cambió</span>' : ""}</td>
+    <td>${f.existe ? `<button class="btn btn-texto btn-chico" data-abrir="${esc(f.carpeta)}">abrir</button>` : '<span class="tenue" style="font-size:13px">borrada</span>'}
+        ${botonOpt(f)}
+        ${f.estado === "OK" && pub && f.existe && !subidos.has(f.script || f.carpeta) && subidos.add(f.script || f.carpeta) ? `${f.publicado ? '<span class="tenue">evidencia ✓</span> ' : ""}<button class="btn btn-suave btn-chico" data-subir="${esc(f.carpeta)}">subir…</button>` : ""}</td>
+  </tr>`).join("") : `<tr><td colspan="9" class="tenue" style="text-align:center; padding:30px">todavía no hay ejecuciones ✧</td></tr>`;
+}
+$("#filtroConsulta").addEventListener("change", renderHistorial);
+$("#filtroEstado").addEventListener("change", renderHistorial);
+$("#verTecnico").addEventListener("change", e => $("#tablaHist").classList.toggle("ver-tecnico", e.target.checked));
+$("#btnRefrescarHist").addEventListener("click", cargarHistorial);
+const abrirSalidas = async () => { try { await api("/api/abrir", {ruta: ESTADO.carpeta_salidas}); } catch (x) { aviso(x.message, "error"); } };
+$("#btnCarpetaSalidas").addEventListener("click", abrirSalidas);
+$("#lnkSalidas").addEventListener("click", abrirSalidas);
+$("#btnCarpetaConsultas").addEventListener("click", async () => { try { await api("/api/abrir", {ruta: ESTADO.carpeta_consultas}); } catch (x) { aviso(x.message, "error"); } });
+
+$("#lnkFirma").addEventListener("click", async e => {
+  e.preventDefault();
+  try { await api("/api/abrir-url", {url: "https://github.com/vaguzzel"}); } catch (x) { aviso(x.message, "error"); }
+});
+
+/* ---------------- limpiar ejecuciones viejas ---------------- */
+const mb = b => b >= 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const fechaCarpeta = n => { const m = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/.exec(n || ""); return m ? `${m[3]}-${m[2]} ${m[4]}:${m[5]}` : (n || ""); };
+async function planLimpieza() {
+  const c = $("#limConsulta").value, d = $("#limPlan"); $("#btnSiLimpiar").disabled = true;
+  d.innerHTML = `<p class="tenue">revisando…</p>`;
+  try {
+    const p = await api("/api/limpieza-plan", {consulta: c});
+    if (!p.consultas.length) { d.innerHTML = `<div class="vacio">no hay nada viejo que limpiar ✧</div>`; return; }
+    d.innerHTML = `<p style="margin:0 0 8px"><b>Se liberan ${mb(p.bytes)}</b>: ${p.ejecuciones} ${p.ejecuciones === 1 ? "ejecución" : "ejecuciones"}${p.archivos ? ` y ${p.archivos} ${p.archivos === 1 ? "CSV viejo" : "CSV viejos"}` : ""}.</p>
+      <ul class="plan-limpieza">${p.consultas.map(x => `<li><b>${esc(x.consulta)}</b> <span class="tenue">· ${mb(x.bytes)}</span><br>
+        se borran ${x.ejecuciones_borrar.length} de ${x.total_ejecuciones} ejecuciones${x.archivos_borrar.length ? ` y ${x.archivos_borrar.length} CSV viejos` : ""}<br>
+        <span class="tenue">se guarda: última ejecución (${esc(fechaCarpeta(x.guarda_normal))})${x.guarda_optimizada ? ` · última optimizada (${esc(x.guarda_optimizada.replace(/ de (\S+)$/, (m, f) => " del " + fechaCarpeta(f)))})` : ""}</span></li>`).join("")}</ul>`;
+    $("#btnSiLimpiar").disabled = false;
+  } catch (x) { d.innerHTML = `<div class="error-txt">${esc(x.message)}</div>`; }
+}
+$("#btnLimpiar").addEventListener("click", () => {
+  const nombres = [...new Set(HIST.map(f => f.consulta.split(" · ")[0].replace(/\.sql$/i, "")))].sort();
+  const actual = ($("#filtroConsulta").value || "").split(" · ")[0].replace(/\.sql$/i, "");
+  $("#limConsulta").innerHTML = `<option value="">todas las consultas</option>` + nombres.map(n => `<option value="${esc(n)}" ${n === actual ? "selected" : ""}>${esc(n)}</option>`).join("");
+  $("#veloLimpiar").classList.remove("oculto"); planLimpieza();
+});
+$("#limConsulta").addEventListener("change", planLimpieza);
+const cerrarLimpiar = () => $("#veloLimpiar").classList.add("oculto");
+$("#btnNoLimpiar").addEventListener("click", cerrarLimpiar);
+$("#veloLimpiar").addEventListener("keydown", e => { if (e.key === "Escape") cerrarLimpiar(); });
+$("#btnSiLimpiar").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "limpiando…";
+  try {
+    const r = await api("/api/limpiar", {consulta: $("#limConsulta").value});
+    aviso(`Listo ✧ ${mb(r.bytes)} a la Papelera (${r.ejecuciones} ejecuciones, ${r.archivos} CSV)`, "ok");
+    cerrarLimpiar(); await cargarHistorial(); await cargarEstado();
+  } catch (x) { aviso(x.message, "error"); }
+  finally { b.textContent = "mandar a la Papelera"; }
+});
+
+/* ---------------- github ---------------- */
+let GH_REPOS = null;
+const RAMAS = {};
+function pintarGithub(g) {
+  const c = g.cuenta;
+  const falta = !g.git ? "Falta instalar <b>Git para Windows</b>. En PowerShell: <code>winget install Git.Git</code>"
+    : (!g.gh ? "Falta instalar <b>GitHub CLI</b>. En PowerShell: <code>winget install GitHub.cli</code>" : "");
+  $("#ghFalta").innerHTML = falta ? falta + " · después cierra y abre la herramienta." : "";
+  $("#ghFalta").style.display = falta ? "" : "none";
+  $("#ghCuenta").innerHTML = falta ? "" : (c
+    ? `<span class="punto ok"></span> conectado como <b>@${esc(c.login)}</b>${c.nombre ? ` <span class="tenue">(${esc(c.nombre)})</span>` : ""}
+       <button class="btn btn-texto btn-chico" id="btnCambiarCuenta">usar otra cuenta</button>`
+    : `<button class="btn btn-primario btn-chico" id="btnSesionGh">iniciar sesión con GitHub</button>
+       <button class="btn btn-suave btn-chico" id="btnRevisarGh">ya inicié sesión</button>
+       <div class="tenue" style="font-size:13px; margin-top:4px">Se abre una ventana: sigue los pasos y entra con tu cuenta en el navegador.</div>`);
+  $("#ghConectados").innerHTML = g.conectados.length ? g.conectados.map(r => `<div class="gh-item">
+      <div><b>${esc(r.nombre)}</b> <span class="etiqueta ${r.uso === "evidencia" ? "" : "lila"}">${r.uso === "evidencia" ? "evidencia" : "queries del equipo"}</span>
+        ${r.uso === "evidencia" && r.nombre === g.evidencia ? '<span class="tenue" style="font-size:13px">· predeterminado</span>' : ""}
+        ${r.listo ? "" : '<span class="etiqueta aviso">falta descargarlo en este PC</span>'}</div>
+      <div class="acciones">
+        ${r.listo ? "" : `<button class="btn btn-lila btn-chico" data-ghbajar="${esc(r.nombre)}" data-uso="${esc(r.uso)}" ${c ? "" : "disabled title=\"Primero inicia sesión\""}>descargar</button>`}
+        ${r.uso === "evidencia" && r.nombre !== g.evidencia ? `<button class="btn btn-texto btn-chico" data-ghpred="${esc(r.nombre)}">usar como predeterminado</button>` : ""}
+        <button class="btn btn-texto btn-chico" data-ghweb="${esc(r.web)}">ver en github</button>
+        <button class="btn btn-texto btn-chico" data-ghquitar="${esc(r.nombre)}">quitar</button></div></div>`).join("")
+    : `<p class="tenue">Todavía no hay repositorios conectados.</p>`;
+  $("#ghEstado").textContent = falta ? "falta instalar" : (!c ? "sin sesión" : (g.conectados.length ? `${g.conectados.length} conectado${g.conectados.length > 1 ? "s" : ""}` : "conecta un repositorio"));
+  $("#ghAuto").checked = g.automatico; $("#ghAuto").disabled = !g.evidencia;
+  $("#btnConectarGh").disabled = !c;
+  $("#btnSubirPendientes").disabled = !(g.conectado && g.pendientes);
+  $("#btnSubirPendientes").textContent = g.pendientes ? `subir evidencia pendiente (${g.pendientes})` : "nada pendiente";
+  if (c && GH_REPOS === null) cargarRepos(); else pintarRepos();
+  pintarFuente();
+}
+async function cargarRepos() {
+  GH_REPOS = [];
+  $("#ghRepo").innerHTML = `<option value="">leyendo tus repositorios…</option>`;
+  try { GH_REPOS = (await api("/api/github-repos", {})).repos; } catch (x) { GH_REPOS = null; aviso(x.message, "error"); }
+  pintarRepos();
+}
+function pintarRepos() {
+  const g = ESTADO.github, sel = $("#ghRepo");
+  if (!g.cuenta || !GH_REPOS) return;
+  const ya = new Set(g.conectados.map(r => r.nombre)), actual = sel.value;
+  sel.innerHTML = `<option value="">— elige un repositorio —</option>` + GH_REPOS.filter(r => !ya.has(r.nombre)).map(r =>
+    `<option value="${esc(r.nombre)}" ${r.nombre === actual ? "selected" : ""}>${esc(r.nombre)}${r.privado ? "" : " · público"}</option>`).join("");
+  const existe = GH_REPOS.some(r => r.nombre.split("/")[1].toLowerCase() === g.sugerido);
+  $("#ghCrearAyuda").innerHTML = existe ? "Tus repositorios, los de tus organizaciones y en los que colaboras (con permiso de escritura)."
+    : `No tienes <b>${esc(g.sugerido)}</b>. <a href="#" id="lnkCrearRepo">crearlo privado en tu cuenta</a> · o pide acceso al del equipo y presiona ↻.`;
+  const elegido = GH_REPOS.find(r => r.nombre === sel.value);
+  if (elegido && !elegido.privado) $("#ghCrearAyuda").innerHTML = `<span class="peor">Ojo: ${esc(elegido.nombre)} es público</span>: cualquiera vería las queries y los informes.`;
+}
+$("#ghRepo").addEventListener("change", pintarRepos);
+$("#btnRecargarRepos").addEventListener("click", () => { if (ESTADO.github.cuenta) cargarRepos(); });
+document.addEventListener("click", async e => {
+  const t = e.target.closest("#btnSesionGh,#btnRevisarGh,#btnCambiarCuenta,#lnkCrearRepo,[data-ghquitar],[data-ghpred],[data-ghweb],[data-ghbajar]");
+  if (!t) return;
+  e.preventDefault();
+  try {
+    if (t.dataset.ghweb) { await api("/api/abrir-url", {url: t.dataset.ghweb}); return; }
+    if (t.dataset.ghbajar) {
+      t.disabled = true; t.textContent = "descargando…";
+      await api("/api/github-conectar", {repositorio: t.dataset.ghbajar, uso: t.dataset.uso});
+      aviso(`Listo: ${t.dataset.ghbajar} descargado ✧`, "ok"); await cargarEstado(); return;
+    }
+    if (t.dataset.ghquitar) {
+      await api("/api/github-quitar", {repositorio: t.dataset.ghquitar});
+      aviso(`Ya no se usa ${t.dataset.ghquitar} aquí (no se borró nada en GitHub) ✧`, "ok"); GH_REPOS = null; await cargarEstado(); return;
+    }
+    if (t.dataset.ghpred) { await api("/api/github-evidencia", {repositorio: t.dataset.ghpred}); await cargarEstado(); return; }
+    if (t.id === "btnSesionGh" || t.id === "btnCambiarCuenta") {
+      await api("/api/github-sesion", {cambiar: t.id === "btnCambiarCuenta"});
+      GH_REPOS = null;
+      aviso("Se abrió una ventana para iniciar sesión. Al terminar presiona «ya inicié sesión» ✧", "ok");
+      if (t.id === "btnCambiarCuenta") { ESTADO.github.cuenta = null; pintarGithub(ESTADO.github); }
+      return;
+    }
+    if (t.id === "btnRevisarGh") {
+      t.disabled = true; t.textContent = "revisando…";
+      const r = await api("/api/github-revisar", {});
+      if (!r.cuenta) aviso("Todavía no veo la sesión iniciada. Termina los pasos en la ventana de GitHub.", "error");
+      GH_REPOS = null; await cargarEstado(); return;
+    }
+    if (t.id === "lnkCrearRepo") {
+      const r = await api("/api/github-crear", {nombre: ESTADO.github.sugerido});
+      aviso(`Creado ${r.repositorio} (privado) ✧ Ahora presiona conectar.`, "ok");
+      await cargarRepos(); $("#ghRepo").value = r.repositorio; pintarRepos();
+    }
+  } catch (x) { aviso(x.message, "error"); if (t.id === "btnRevisarGh") { t.disabled = false; t.textContent = "ya inicié sesión"; } }
+});
+$("#btnConectarGh").addEventListener("click", async e => {
+  const repo = $("#ghRepo").value, uso = document.querySelector('input[name="ghUso"]:checked').value;
+  if (!repo) { aviso("Elige un repositorio de la lista", "error"); return; }
+  const b = e.currentTarget, txt = b.textContent; b.disabled = true; b.textContent = "conectando… (la primera vez descarga el repositorio)";
+  try { await api("/api/github-conectar", {repositorio: repo, uso}); aviso(`Conectado ${repo} (${uso === "evidencia" ? "evidencia" : "queries del equipo"}) ✧`, "ok"); }
+  catch (x) { aviso(x.message, "error"); }
+  finally { b.disabled = false; b.textContent = txt; GH_REPOS = null; await cargarEstado(); }
+});
+$("#ghAuto").addEventListener("change", async e => {
+  try { await api("/api/github-automatico", {automatico: e.target.checked}); await cargarEstado(); } catch (x) { aviso(x.message, "error"); }
+});
+$("#btnSubirPendientes").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "subiendo…";
+  try { const r = await api("/api/publicar-pendientes", {}); aviso(`${r.subidas} ${r.subidas === 1 ? "ejecución subida" : "ejecuciones subidas"} a GitHub ✧`, r.ok ? "ok" : "error"); if (r.errores.length) aviso(r.errores[0], "error"); }
+  catch (x) { aviso(x.message, "error"); } finally { await cargarEstado(); }
+});
+
+/* ---------------- revisar evidencia pendiente (sacar de la lista sin borrar) ---------------- */
+const filaPendiente = (f, accion) => `<li style="display:flex; gap:10px; align-items:center">
+  ${accion === "check" ? `<input type="checkbox" data-pen="${esc(f.carpeta)}">` : ""}
+  <span style="flex:1"><b>${esc(f.consulta)}</b>${f.es_script ? ' <span class="tenue">· script</span>' : ""}${f.optimizada ? ' <span class="tenue">· con optimización</span>' : ""}<br>
+    <span class="tenue">${esc(f.fecha)}</span></span>
+  ${accion === "volver" ? `<button class="btn btn-texto btn-chico" data-penvolver="${esc(f.carpeta)}">devolver a pendientes</button>` : ""}
+  <button class="btn btn-texto btn-chico" data-abrir="${esc(f.carpeta)}">abrir</button></li>`;
+const penMarcadas = () => [...document.querySelectorAll("#penLista [data-pen]:checked")].map(x => x.dataset.pen);
+function penBotones() {
+  const n = penMarcadas().length, total = document.querySelectorAll("#penLista [data-pen]").length;
+  $("#btnPenSubir").disabled = !n || !(ESTADO && ESTADO.github && ESTADO.github.conectado); $("#btnPenSacar").disabled = !n;
+  $("#penCuenta").textContent = total ? `${n} de ${total} marcadas` : "";
+  $("#penTodas").checked = total > 0 && n === total;
+}
+async function cargarPendientes() {
+  try {
+    const r = await api("/api/pendientes-lista", {});
+    $("#penLista").innerHTML = r.pendientes.length ? r.pendientes.map(f => filaPendiente(f, "check")).join("") : `<div class="vacio">no hay evidencia pendiente ✧</div>`;
+    $("#penDescartadas").innerHTML = r.descartadas.map(f => filaPendiente(f, "volver")).join("");
+    $("#penDescBox").classList.toggle("oculto", !r.descartadas.length);
+    $("#penDescTitulo").textContent = `sacadas de la lista (${r.descartadas.length})`;
+    penBotones();
+  } catch (x) { $("#penLista").innerHTML = `<div class="error-txt">${esc(x.message)}</div>`; }
+}
+$("#btnRevisarPendientes").addEventListener("click", () => { $("#veloPendientes").classList.remove("oculto"); cargarPendientes(); });
+const cerrarPendientes = () => { $("#veloPendientes").classList.add("oculto"); cargarEstado(); };
+$("#btnPenCerrar").addEventListener("click", cerrarPendientes);
+$("#veloPendientes").addEventListener("keydown", e => { if (e.key === "Escape") cerrarPendientes(); });
+$("#penLista").addEventListener("change", penBotones);
+$("#penTodas").addEventListener("change", e => { document.querySelectorAll("#penLista [data-pen]").forEach(x => { x.checked = e.target.checked; }); penBotones(); });
+$("#btnPenSacar").addEventListener("click", async () => {
+  const c = penMarcadas();
+  try { await api("/api/pendientes-descartar", {carpetas: c, descartar: true}); aviso(`${c.length} ${c.length === 1 ? "ejecución sacada" : "ejecuciones sacadas"} de pendientes (no se borró nada)`, "ok"); }
+  catch (x) { aviso(x.message, "error"); }
+  await cargarPendientes();
+});
+$("#penDescartadas").addEventListener("click", async e => {
+  const b = e.target.closest("[data-penvolver]"); if (!b) return;
+  try { await api("/api/pendientes-descartar", {carpetas: [b.dataset.penvolver], descartar: false}); } catch (x) { aviso(x.message, "error"); }
+  await cargarPendientes();
+});
+$("#btnPenSubir").addEventListener("click", async e => {
+  const b = e.currentTarget, c = penMarcadas(); b.disabled = true; b.textContent = "subiendo…";
+  try {
+    const r = await api("/api/publicar-pendientes", {carpetas: c});
+    aviso(`${r.subidas} ${r.subidas === 1 ? "ejecución subida" : "ejecuciones subidas"} a GitHub ✧`, r.ok ? "ok" : "error");
+    if (r.errores.length) aviso(r.errores[0], "error");
+  } catch (x) { aviso(x.message, "error"); }
+  finally { b.textContent = "subir las marcadas"; await cargarPendientes(); }
+});
+
+/* ---------------- fuente de las consultas ---------------- */
+async function ramasDe(repo) {
+  if (!RAMAS[repo]) RAMAS[repo] = (await api("/api/repo-ramas", {repositorio: repo})).ramas;
+  return RAMAS[repo];
+}
+function opcionesRama(rs, elegida) {
+  return rs.map(x => `<option value="${esc(x.nombre)}" title="${esc((x.nota || "").replace(/[`#]/g, ""))}" ${x.nombre === elegida ? "selected" : ""}>${esc(x.nombre)}</option>`).join("");
+}
+function pintarFuente() {
+  const qs = ESTADO.github.conectados.filter(r => r.uso === "queries" && r.listo), f = ESTADO.fuente;
+  $("#fuenteBox").classList.toggle("oculto", !qs.length);
+  if (!qs.length) return;
+  if (document.activeElement !== $("#selFuente"))
+    $("#selFuente").innerHTML = `<option value="">carpeta consultas</option>` + qs.map(r => `<option value="${esc(r.nombre)}" title="${esc(r.nombre)}" ${f && f.repositorio === r.nombre ? "selected" : ""}>${esc(r.nombre.split("/").pop())}</option>`).join("");
+  $("#selRama").classList.toggle("oculto", !f); $("#btnTraer").classList.toggle("oculto", !f);
+  if (f && !$("#selRama").options.length) ramasDe(f.repositorio).then(rs => {
+    $("#selRama").innerHTML = opcionesRama(rs, f.rama);
+  }).catch(x => aviso(x.message, "error"));
+  $("#errorFuente").classList.toggle("oculto", !ESTADO.error_fuente); $("#errorFuente").textContent = ESTADO.error_fuente || "";
+}
+async function cambiarFuente(valor) {
+  SEL.clear(); VER_ARCH = false;
+  try { await api("/api/fuente", {fuente: valor}); } catch (x) { aviso(x.message, "error"); }
+  await cargarEstado();
+}
+$("#selFuente").addEventListener("change", async e => {
+  const repo = e.target.value; $("#selRama").innerHTML = "";
+  if (!repo) return cambiarFuente("");
+  try {
+    const rs = await ramasDe(repo), r = rs.find(x => !x.defecto) || rs[0];
+    $("#selRama").innerHTML = opcionesRama(rs, r.nombre);
+    await cambiarFuente(`${repo}@${r.nombre}`);
+  } catch (x) { aviso(x.message, "error"); }
+});
+$("#selRama").addEventListener("change", e => cambiarFuente(`${$("#selFuente").value}@${e.target.value}`));
+$("#btnTraer").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "…";
+  try { await api("/api/fuente-traer", {}); RAMAS[$("#selFuente").value] = null; await cargarEstado(); aviso("Listo: tienes la última versión ✧", "ok"); }
+  catch (x) { aviso(x.message, "error"); } finally { b.disabled = false; b.textContent = "↻"; }
+});
+
+/* ---------------- diálogo «subir…» ---------------- */
+let SUBIR = null;
+function htmlDiferencias(c) {
+  if (!c || !c.hay_anterior) return "";
+  if (!c.hay_diferencias) return `<div class="diferencias mejor">= mismo resultado que la ejecución anterior ✓</div>`;
+  const cols = (c.columnas_cambiadas || []).length ? ` · columnas que cambiaron: ${esc(c.columnas_cambiadas.join(", "))}` : "";
+  return `<div class="diferencias peor">≠ cambió respecto a la ejecución anterior: ${num(c.solo_ahora)} filas nuevas, ${num(c.solo_antes)} que ya no están${cols}</div>`;
+}
+async function abrirSubir(carpeta) {
+  try { SUBIR = await api("/api/subida-info", {carpeta}); } catch (x) { aviso(x.message, "error"); return; }
+  const d = SUBIR, ev = d.repos, qs = d.repos.filter(r => r.uso === "queries" && r.listo);
+  $("#subirQue").innerHTML = `<b>${esc(d.consulta)}</b>${d.es_script ? " · script completo" : ""}${d.origen ? `<br><small>salió de ${esc(d.origen.repositorio)} · ${esc(d.origen.rama)} · ${esc(d.origen.ruta)}</small>` : ""}`;
+  // los informes van solo a repos de evidencia: nunca a la rama principal de un repo de queries del equipo
+  $("#suEvRepo").innerHTML = ev.filter(r => r.listo && r.uso === "evidencia").map(r => `<option value="${esc(r.nombre)}" ${r.nombre === d.evidencia ? "selected" : ""}>${esc(r.nombre)}</option>`).join("");
+  $("#suEvidencia").checked = !!d.evidencia; $("#suDatos").checked = false;
+  $("#suVersion").innerHTML = d.versiones.map((v, i) => `<option value="${v.id}" ${i === d.versiones.length - 1 ? "selected" : ""}>${esc(v.etiqueta)}</option>`).join("");
+  $("#suQRepo").innerHTML = qs.map(r => `<option value="${esc(r.nombre)}" ${d.origen && d.origen.repositorio === r.nombre ? "selected" : ""}>${esc(r.nombre)}</option>`).join("");
+  $("#bqQuery").style.display = qs.length ? "" : "none";
+  $("#suQuery").checked = !!(d.origen && d.versiones.length > 1);
+  $("#suArchivo").value = d.archivo; $("#suCarpeta").value = d.carpeta;
+  $("#suMensaje").value = d.prefijo_mensaje + (d.versiones.length > 1 ? "versión optimizada" : "");
+  $("#veloSubir").classList.remove("oculto");
+  await Promise.all([revisarDatos(), qs.length ? cargarRamasSubir(d.origen && d.origen.rama) : null]);
+  pintarSubir();
+}
+async function revisarDatos() {
+  const repo = $("#suEvRepo").value; $("#suDatos").disabled = true; $("#suDatos").checked = false;
+  if (!repo) { $("#suDatosNota").textContent = "Conecta un repositorio en la pestaña github."; return; }
+  $("#suDatosNota").textContent = "revisando si este repositorio permite datos…";
+  try {
+    const r = await api("/api/repo-datos", {repositorio: repo});
+    $("#suDatos").disabled = !r.permitido;
+    $("#suDatosNota").textContent = r.permitido ? "Los CSV no van marcados: " + r.motivo : "Sin CSV ni datos: " + r.motivo;
+    $("#suDatosNota").className = "nota" + (r.permitido ? " aviso" : "");
+  } catch (x) { $("#suDatosNota").textContent = x.message; }
+}
+async function cargarRamasSubir(preferida) {
+  const repo = $("#suQRepo").value; if (!repo) return;
+  try {
+    const rs = await ramasDe(repo), elegida = rs.find(x => x.nombre === preferida) || rs.find(x => !x.defecto) || rs[0];
+    $("#suRama").innerHTML = rs.map(x => `<option value="${esc(x.nombre)}" data-pr="${x.via_pr ? 1 : ""}" ${x === elegida ? "selected" : ""}>${esc(x.nombre)}${x.via_pr ? " · vía Pull Request" : ""}${x.nota ? " · " + esc(x.nota.replace(/[`#]/g, "").slice(0, 40)) : ""}</option>`).join("");
+    await cargarCarpetasSubir();
+  } catch (x) { aviso(x.message, "error"); }
+}
+async function cargarCarpetasSubir() {
+  try {
+    const r = await api("/api/repo-carpetas", {repositorio: $("#suQRepo").value, rama: $("#suRama").value});
+    SUBIR.carpetas = r.carpetas; SUBIR.sqls = r.sql;
+    $("#suCarpetas").innerHTML = r.carpetas.filter(Boolean).map(c => `<option value="${esc(c)}">`).join("");
+  } catch (x) { aviso(x.message, "error"); }
+  pintarSubir();
+}
+function pintarSubir() {
+  if (!SUBIR) return;
+  $("#bqEvidencia").classList.toggle("apagado", !$("#suEvidencia").checked);
+  $("#bqQuery").classList.toggle("apagado", !$("#suQuery").checked);
+  const carpeta = $("#suCarpeta").value.trim().replace(/^\/+|\/+$/g, ""), archivo = $("#suArchivo").value.trim();
+  const ruta = carpeta ? `${carpeta}/${archivo}` : archivo, existe = (SUBIR.sqls || []).includes(ruta);
+  const nueva = carpeta && SUBIR.carpetas && !SUBIR.carpetas.includes(carpeta);
+  $("#suCarpetaNota").textContent = nueva ? "esta carpeta no existe en la rama: se creará" : "elige una de la lista o escribe una nueva para crearla";
+  const v = SUBIR.versiones.find(x => x.id === $("#suVersion").value) || {};
+  const opt = $("#suRama").selectedOptions[0];
+  const L = [];
+  if (existe) L.push(`Reemplaza <b>${esc(ruta)}</b> (con su misma codificación y fin de línea).`); else if (archivo) L.push(`Archivo nuevo: <b>${esc(ruta)}</b>.`);
+  if (opt && opt.dataset.pr) L.push("Esta es la rama principal: se abrirá un <b>Pull Request</b> para que lo revisen (no se sube directo).");
+  if (v.id && v.id !== "original" && !v.equivalente) L.push(`<span class="peor">Esta versión ${v.validada ? "NO dio el mismo resultado" : "todavía no se valida"}: revisa antes de publicarla.</span>`);
+  $("#suQueryNota").innerHTML = L.join("<br>");
+  clearTimeout(SUBIR._t); SUBIR._t = setTimeout(previaSubir, 350);
+}
+let PREVIA = null;
+async function previaSubir() {
+  const box = $("#suPrevia"); PREVIA = null; $("#suRaroBox").classList.add("oculto"); $("#suRaro").checked = false;
+  if (!SUBIR || !$("#suQuery").checked || !$("#suQRepo").value || !$("#suRama").value || !$("#suArchivo").value.trim()) { box.innerHTML = ""; return; }
+  const pedido = {carpeta: SUBIR.unidad, version: $("#suVersion").value, repositorio: $("#suQRepo").value, rama: $("#suRama").value,
+    carpeta_repo: $("#suCarpeta").value.trim(), archivo: $("#suArchivo").value.trim()};
+  box.innerHTML = `<span class="tenue">revisando qué cambia en GitHub…</span>`;
+  try {
+    const p = await api("/api/subida-previa", pedido);
+    if (JSON.stringify(pedido) !== JSON.stringify({carpeta: SUBIR.unidad, version: $("#suVersion").value, repositorio: $("#suQRepo").value,
+      rama: $("#suRama").value, carpeta_repo: $("#suCarpeta").value.trim(), archivo: $("#suArchivo").value.trim()})) return;   // ya cambió
+    PREVIA = p;
+    if (!p.existe) { box.innerHTML = `<span class="tenue">archivo nuevo · ${p.lineas} líneas</span>`; return; }
+    if (p.igual) { box.innerHTML = `<span class="peor">Es idéntico a lo que ya está en GitHub: no hay nada que subir.</span>`; return; }
+    const diff = esc(p.diff).split("\n").map(l => l.startsWith("+") ? `<span class="mas">${l}</span>` : l.startsWith("-") ? `<span class="menos">${l}</span>` : l).join("\n");
+    box.innerHTML = `<b>Cambio:</b> <span class="mas">+${p.agregadas}</span> / <span class="menos">−${p.quitadas}</span> líneas (de ${p.lineas_antes} a ${p.lineas})
+      ${p.sospechoso ? `<br><span class="peor">⚠ Se ve raro: ${esc(p.motivos.join("; "))}. Revísalo antes de subir.</span>` : ""}
+      <details ${p.sospechoso ? "open" : ""}><summary>ver el cambio</summary><pre>${diff}</pre></details>`;
+    $("#suRaroBox").classList.toggle("oculto", !p.sospechoso);
+  } catch (x) { box.innerHTML = `<span class="tenue">no pude armar la vista previa: ${esc(x.message)}</span>`; }
+}["#suEvidencia", "#suQuery", "#suVersion", "#suCarpeta", "#suArchivo"].forEach(id => $(id).addEventListener("input", pintarSubir));
+$("#suEvRepo").addEventListener("change", revisarDatos);
+$("#suQRepo").addEventListener("change", () => cargarRamasSubir());
+$("#suRama").addEventListener("change", cargarCarpetasSubir);
+$("#suVersion").addEventListener("change", () => {
+  const v = SUBIR.versiones.find(x => x.id === $("#suVersion").value) || {};
+  if (!$("#suMensaje").dataset.tocado) $("#suMensaje").value = SUBIR.prefijo_mensaje + (v.id === "original" ? "" : "versión optimizada" + (v.equivalente ? " (validada: mismas salidas)" : ""));
+  pintarSubir();
+});
+$("#suMensaje").addEventListener("input", e => { e.target.dataset.tocado = "1"; });
+const cerrarSubir = () => { SUBIR = null; $("#suMensaje").dataset.tocado = ""; $("#veloSubir").classList.add("oculto"); };
+$("#btnNoSubir").addEventListener("click", cerrarSubir);
+$("#veloSubir").addEventListener("keydown", e => { if (e.key === "Escape") cerrarSubir(); });
+$("#btnSiSubir").addEventListener("click", async e => {
+  const cuerpo = {carpeta: SUBIR.unidad};
+  if ($("#suEvidencia").checked) cuerpo.evidencia = {repositorio: $("#suEvRepo").value, datos: $("#suDatos").checked};
+  if ($("#suQuery").checked) cuerpo.query = {version: $("#suVersion").value, repositorio: $("#suQRepo").value, rama: $("#suRama").value,
+    carpeta: $("#suCarpeta").value.trim(), archivo: $("#suArchivo").value.trim(), mensaje: $("#suMensaje").value.trim(), changelog: $("#suChangelog").checked, confirmar_raro: $("#suRaro").checked};
+  if (!cuerpo.evidencia && !cuerpo.query) { aviso("Marca qué quieres subir", "error"); return; }
+  if (cuerpo.query && PREVIA && PREVIA.sospechoso && !$("#suRaro").checked) { aviso("El cambio se ve raro: revísalo y marca «sí, revisé el cambio»", "error"); return; }
+  const b = e.currentTarget; b.disabled = true; b.textContent = "subiendo…";
+  try {
+    const r = await api("/api/subir", cuerpo);
+    const partes = [];
+    if (r.evidencia) partes.push(`evidencia en ${r.evidencia}`);
+    if (r.query) partes.push(r.query.pr ? `query propuesta en un Pull Request` : `query en ${r.query.repositorio} · ${r.query.rama}`);
+    aviso("Subido ✧ " + partes.join(" · "), "ok");
+    if (r.query && r.query.pr) await api("/api/abrir-url", {url: r.query.pr});
+    cerrarSubir(); await cargarEstado(); if (VISTA_OPT) await cargarOptimizacion(); else renderPanel();
+  } catch (x) { aviso(x.message, "error"); }
+  finally { b.disabled = false; b.textContent = "subir"; }
+});
+
+/* ---------------- ajustes ---------------- */
+function pintarClaude(ok, ruta) {
+  const el = $("#estadoClaude"); if (!el) return;
+  el.innerHTML = ok
+    ? `<span class="mejor">✓ Claude Code conectado</span> · el botón <b>optimizar</b> está disponible<br><span class="mono" style="font-size:12px">${esc(ruta)}</span>`
+    : `Claude Code no está en este PC. Puedes optimizar igual con <b>copiar para Copilot</b>, o conectar tu Claude Code para que la herramienta optimice, ejecute y valide sola.`;
+  if (!ok) $("#pasosClaude").open = true;
+}
+$("#btnBuscarClaude").addEventListener("click", async e => {
+  const b = e.target; b.disabled = true; b.textContent = "buscando…";
+  try {
+    const campo = $("#formAjustes [name='optimizador.claude']");
+    await api("/api/config", {optimizador: {claude: campo.value.trim()}});
+    const r = await api("/api/buscar-claude", {});
+    document.body.classList.toggle("sin-claude", !r.ok); pintarClaude(r.ok, r.ruta);
+    aviso(r.ok ? "Claude Code conectado ✧" : "Todavía no encuentro Claude Code en este PC", r.ok ? "ok" : "error");
+  } catch (x) { aviso(x.message, "error"); }
+  b.disabled = false; b.textContent = "volver a buscar";
+});
+const SI = v => ["si","sí","yes","true","1","on"].includes(String(v).trim().toLowerCase());
+async function cargarAjustes() {
+  const c = await api("/api/config");
+  for (const el of $("#formAjustes").querySelectorAll("[name]")) {
+    const [s, k] = el.name.split("."); const v = (c[s] || {})[k] ?? "";
+    if (el.type === "checkbox") el.checked = SI(v);
+    else if (el.tagName === "SELECT") el.value = ["\\t","tab"].includes(v.trim().toLowerCase()) ? "tab" : (v.trim() || ",");
+    else el.value = v;
+  }
+}
+$("#formAjustes").addEventListener("submit", async e => {
+  e.preventDefault();
+  const datos = {};
+  for (const el of e.target.querySelectorAll("[name]")) {
+    const [s, k] = el.name.split(".");
+    (datos[s] ||= {})[k] = el.type === "checkbox" ? (el.checked ? "si" : "no") : el.value.trim();
+  }
+  try {
+    await api("/api/config", datos); aviso("Ajustes guardados ✧", "ok"); await cargarEstado();
+    if (!ESTADO.conexion.faltan.length && !ESTADO.conexion.ingresado) pedirClave(null);
+  } catch (x) { aviso(x.message, "error"); }
+});
+
+/* ---------------- pestañas ---------------- */
+function irA(tab) {
+  document.querySelectorAll(".pestana").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("activa", s.id === "tab-" + tab));
+  if (tab === "historial") cargarHistorial();
+  if (tab === "ajustes") cargarAjustes();
+  try { localStorage.setItem("pestana", tab); } catch {}
+}
+document.querySelectorAll(".pestana").forEach(b => b.addEventListener("click", () => irA(b.dataset.tab)));
+$("#estadoCon").addEventListener("click", async () => {
+  const c = ESTADO?.conexion;
+  if (!c || c.faltan.length) return irA("ajustes");
+  if (c.ingresado) {
+    try { await api("/api/salir", {}); } catch (x) { return aviso(x.message, "error"); }
+    $("#inputUsuario").value = ""; await cargarEstado();
+  }
+  pedirClave(null);
+});
+
+/* ---------------- inicio ---------------- */
+(async () => {
+  renderCurso();
+  try { await cargarEstado(); } catch (x) { aviso("No se pudo leer el estado: " + x.message, "error"); return; }
+  let t = "ejecutar"; try { t = localStorage.getItem("pestana") || t; } catch {}
+  const h = location.hash.slice(1); if (["ejecutar","historial","github","ajustes"].includes(h)) t = h;
+  if (h.startsWith("opt=")) { irA("ejecutar"); return verOptimizacion(decodeURIComponent(h.slice(4))); }
+  if (ESTADO.conexion.faltan.length) t = "ajustes";
+  irA(t);
+  if (!ESTADO.conexion.faltan.length && !ESTADO.conexion.ingresado) pedirClave(null);
+  setInterval(() => { if (!POLL && document.visibilityState === "visible") cargarEstado().catch(() => {}); }, 15000);
+})();
+</script>
+</body>
+</html>

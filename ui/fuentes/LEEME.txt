@@ -1,0 +1,3 @@
+Chewy, por Sideshow (Google Fonts). Licencia Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Fuente: https://github.com/google/fonts/tree/main/apache/chewy (descargada el 2026-11-26).
+Se usa solo para el título «Optimizador» de la interfaz.

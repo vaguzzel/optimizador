@@ -1,0 +1,22 @@
+# --- Ejecuta-Analiza-Optimiza ---
+# Datos y resultados: nunca van al repositorio de la herramienta
+salidas/
+consultas/*
+!consultas/.gitkeep
+repositorio/
+repos/
+ocultas.json
+no_subir.json
+*.csv
+
+# Entorno y archivos generados
+.venv/
+__pycache__/
+dist/
+autoprueba.txt
+*.lnk
+
+# Restos del antiguo armado como .exe (ya no se usa: Windows bloquea .exe sin firma)
+build/construir_exe.bat
+build/*.spec
+build/build/

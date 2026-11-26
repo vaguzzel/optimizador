@@ -1,0 +1,4 @@
+oracledb>=26.2
+pywebview>=6.2
+# solo para regenerar el ícono (build/crear_icono.py)
+pillow>=13.0
