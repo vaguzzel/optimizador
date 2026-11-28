@@ -1,5 +1,6 @@
 """
-Núcleo: ejecuta consultas Oracle y deja, por cada ejecución, una carpeta con:
+Núcleo: ejecuta consultas (Oracle, PostgreSQL, MySQL/MariaDB, SQL Server o SQLite: ver motores.py) y deja,
+por cada ejecución, una carpeta con:
 
     query.sql            la consulta tal como se ejecutó
     resultado.csv        los datos
@@ -39,6 +40,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
+
+import motores as mt
 
 if getattr(sys, "frozen", False):          # ejecutándose como .exe (PyInstaller)
     BASE = Path(sys.executable).resolve().parent
@@ -97,19 +100,30 @@ def leer_config() -> configparser.ConfigParser:
     # acepta si/sí/no además de yes/no/true/false (configparser solo trae los en inglés)
     cp.BOOLEAN_STATES = {**configparser.ConfigParser.BOOLEAN_STATES, "si": True, "sí": True, "s": True, "n": False}
     cp.read(CONFIG, encoding="utf-8")
-    for s in ("oracle", "salida", "estadisticas", "github", "optimizador"):
+    for s in ("conexion", "oracle", "postgresql", "mysql", "sqlserver", "sqlite", "salida", "estadisticas", "github",
+              "optimizador"):
         if not cp.has_section(s):
             cp.add_section(s)
     return cp
 
 
-def faltantes_config(cp) -> list[str]:
+def faltantes_oracle(o) -> list[str]:
     faltan = []
-    if not cp.get("oracle", "dsn", fallback="").strip():
-        faltan += [k for k in ("host",) if not cp.get("oracle", k, fallback="").strip()]
-        if not (cp.get("oracle", "service_name", fallback="").strip() or cp.get("oracle", "sid", fallback="").strip()):
+    if not o.get("dsn", "").strip():
+        faltan += [k for k in ("host",) if not o.get(k, "").strip()]
+        if not (o.get("service_name", "").strip() or o.get("sid", "").strip()):
             faltan.append("service_name o sid")
     return faltan
+
+
+def faltantes_config(cp) -> list[str]:
+    m = mt.de_config(cp)
+    return m.faltantes(cp[m.clave])
+
+
+def motor_de(con) -> "mt.Motor":
+    """Motor de una conexión (las conexiones de prueba sin motor se tratan como Oracle)."""
+    return getattr(con, "motor", None) or mt.ORACLE
 
 
 def cargar_config() -> configparser.ConfigParser:
@@ -166,59 +180,48 @@ def armar_dsn(o) -> str:
 
 # Usuario y contraseña de quien está usando la herramienta: SOLO en memoria mientras está abierta.
 # Nunca se escriben en archivos ni en el Administrador de credenciales; al cerrar se pierden.
-SESION = {"usuario": None, "clave": None}
+SESION = {"usuario": None, "clave": None, "motor": None}
 
 
 def cerrar_sesion():
-    SESION["usuario"] = SESION["clave"] = None
+    SESION["usuario"] = SESION["clave"] = SESION["motor"] = None
 
 
-_thick_iniciado = False
+def sesion_activa(cfg) -> bool:
+    """¿Se puede conectar sin pedir nada? (ya ingresó con este motor, o el motor no usa contraseña)."""
+    m = mt.de_config(cfg)
+    if not m.necesita_clave(cfg[m.clave]):
+        return True
+    return bool(SESION["usuario"] and SESION["clave"] and SESION["motor"] == m.clave)
 
 
 def conectar(cfg, usuario: str | None = None, clave: str | None = None):
-    """Conecta con el usuario/clave entregados o, si no, con los de la sesión actual (en memoria).
-    Si se entregan y la conexión funciona, quedan como sesión actual hasta cerrar la herramienta."""
-    global _thick_iniciado
-    import oracledb
-
-    o = cfg["oracle"]
-    oracledb.defaults.fetch_lobs = False      # CLOB/BLOB llegan como texto/bytes
-    oracledb.defaults.fetch_decimals = True   # NUMBER sin pérdida de precisión
-    thick = o.getboolean("modo_thick", fallback=False)
-    if thick and not _thick_iniciado:
-        oracledb.init_oracle_client(lib_dir=o.get("instant_client_dir", "").strip() or None)
-        _thick_iniciado = True
-
+    """Conecta al motor elegido en ajustes con el usuario/clave entregados o, si no, con los de la sesión actual
+    (en memoria). Si se entregan y la conexión funciona, quedan como sesión actual hasta cerrar la herramienta.
+    SQLite y SQL Server con autenticación de Windows no piden usuario ni contraseña."""
+    m = mt.de_config(cfg)
+    o = cfg[m.clave]
+    pide = m.necesita_clave(o)
     nueva = bool(usuario and clave)
     if not nueva:
-        usuario, clave = SESION["usuario"], SESION["clave"]
-        if not (usuario and clave):
-            raise NecesitaClave()
-    usuario = usuario.strip()
-    dsn = armar_dsn(o)
-
-    log.info("Conectando a %s como %s (modo %s)...", dsn, usuario, "thick" if thick else "thin")
-    try:
-        con = oracledb.connect(user=usuario, password=clave, dsn=dsn, tcp_connect_timeout=15)
-    except oracledb.DatabaseError as e:
-        msg = str(e)
-        if "ORA-01017" in msg:
-            raise ErrorConexion("Usuario o contraseña inválidos.") from None
-        if "ORA-28001" in msg:
-            raise ErrorConexion("La contraseña expiró: cámbiala y vuelve a ingresar.") from None
-        if any(c in msg for c in ("DPY-6005", "DPY-4011", "timed out", "10060", "getaddrinfo", "DPY-6000")):
-            raise ErrorConexion(f"No se pudo llegar al servidor. ¿Está la VPN activa?\n{msg}") from None
-        if "DPY-3010" in msg or "DPY-3001" in msg:
-            raise ErrorConexion(f"Esta BD requiere modo thick (Oracle Instant Client).\n{msg}") from None
-        raise ErrorConexion(msg) from None
-    if nueva:
-        SESION["usuario"], SESION["clave"] = usuario, clave
-    timeout_min = o.getfloat("timeout_minutos", fallback=0)
-    if timeout_min > 0:
-        con.call_timeout = int(timeout_min * 60 * 1000)
-    log.info("Conectado. Versión de Oracle: %s", con.version)
+        if pide:
+            if SESION["motor"] != m.clave or not (SESION["usuario"] and SESION["clave"]):
+                raise NecesitaClave()
+            usuario, clave = SESION["usuario"], SESION["clave"]
+        else:
+            clave = None
+    usuario = (usuario or "").strip()
+    con = m.conectar(o, usuario, clave)
+    if nueva and pide:
+        SESION.update(usuario=usuario, clave=clave, motor=m.clave)
     return con
+
+
+def probar(con) -> dict:
+    m = motor_de(con)
+    r = m.probar(con)
+    r["motor"] = m.nombre
+    return r
 
 
 def probar_conexion(con) -> dict:
@@ -574,41 +577,39 @@ def ejecutar_una(con, cfg, archivo: Path, detallado: bool, carpeta: Path | None 
                  sql_texto: str | None = None, nombre: str | None = None) -> dict:
     """Ejecuta UNA consulta. Normalmente la lee de `archivo`; si viene `sql_texto` (una de varias
     consultas del mismo archivo) usa ese texto y `nombre` como nombre de la consulta."""
+    m = motor_de(con)
     inicio = dt.datetime.now()
     carpeta = carpeta or carpeta_nueva(carpeta_salidas(cfg) / archivo.stem / inicio.strftime("%Y-%m-%d_%H%M%S"))
     carpeta.mkdir(parents=True, exist_ok=True)
     handler = configurar_log_archivo(carpeta / "ejecucion.log")
     nombre = nombre or archivo.name
     res = {"consulta": nombre, "archivo_origen": str(archivo), "inicio": inicio.isoformat(timespec="seconds"),
-           "estado": "ERROR", "carpeta": str(carpeta), "usuario": con.username, "version_oracle": con.version,
-           "estadisticas_detalladas": detallado, "advertencias": []}
+           "estado": "ERROR", "carpeta": str(carpeta), "usuario": con.username, "motor": m.clave,
+           "version_motor": con.version, "estadisticas_detalladas": detallado, "advertencias": []}
+    if m.clave == "oracle":
+        res["version_oracle"] = con.version
     ruta_csv = carpeta / "resultado.csv"
+    cur, ctx = None, {}
     try:
         log.info("=== %s ===", nombre)
         texto = sql_texto if sql_texto is not None else leer_sql(archivo)
         (carpeta / "query.sql").write_text(texto, encoding="utf-8")
-        sql = preparar_sql(texto)
-        sql_id_calc = calcular_sql_id(sql)
-        res["sql_id_calculado"] = sql_id_calc
+        sql = m.preparar(texto)
 
-        cur = con.cursor()
-        if detallado:
-            cur.execute("alter session set statistics_level = ALL")
-        antes = snapshot_sesion(cur)
-
+        ctx = m.antes_consulta(con, detallado)
         try:
             lote = int(str(cfg.get("salida", "filas_por_lote", fallback="5000")).strip() or 5000)
         except ValueError:
             lote = 5000
-        cur.arraysize = max(100, min(lote, 50000))  # fuera de este rango Oracle falla o no gana nada
-        cur.prefetchrows = cur.arraysize
+        lote = max(100, min(lote, 50000))
+        cur = m.cursor_consulta(con, lote)
         fmt = crear_formateador(cfg)
         t0 = time.perf_counter()
         log.info("Ejecutando consulta...")
-        cur.execute(sql)
+        m.ejecutar_consulta(cur, sql, ctx)
         t_exec = time.perf_counter()
-        columnas = [d.name for d in cur.description]
-        res["columnas_tipo"] = [describir_columna(d) for d in cur.description]
+        columnas = [getattr(d, "name", None) or d[0] for d in cur.description]
+        res["columnas_tipo"] = [m.describir_columna(d, cur) for d in cur.description]
         log.info("Consulta abierta en %.2f s. %d columnas. Descargando filas...", t_exec - t0, len(columnas))
 
         filas, t_primera, prox_aviso = 0, None, 100_000
@@ -619,21 +620,21 @@ def ejecutar_una(con, cfg, archivo: Path, detallado: bool, carpeta: Path | None 
             while True:
                 if CANCELAR.is_set():
                     raise Cancelada("Cancelada por el usuario")
-                lote = cur.fetchmany()
-                if not lote:
+                lote_filas = cur.fetchmany(lote)
+                if not lote_filas:
                     break
                 if t_primera is None:
                     t_primera = time.perf_counter()
-                w.writerows([fmt(v) for v in fila] for fila in lote)
-                filas += len(lote)
+                w.writerows([fmt(v) for v in fila] for fila in lote_filas)
+                filas += len(lote_filas)
                 if filas >= prox_aviso:
                     log.info("  %s filas descargadas (%.0f s)", miles(filas), time.perf_counter() - t0)
                     prox_aviso += 100_000
+        m.tras_filas(cur, ctx)
         t_fin = time.perf_counter()
         log.info("Listo: %s filas en %.2f s", miles(filas), t_fin - t0)
 
-        sql_id, child = obtener_cursor_ejecutado(cur, sql_id_calc)
-        despues = snapshot_sesion(cur)
+        m.despues_consulta(con, cur, ctx, sql, res, detallado)
         res.update({
             "estado": "OK",
             "filas": filas,
@@ -642,54 +643,32 @@ def ejecutar_una(con, cfg, archivo: Path, detallado: bool, carpeta: Path | None 
             "tiempo_hasta_primera_fila_s": round((t_primera or t_fin) - t0, 3),
             "tiempo_descarga_s": round(t_fin - (t_primera or t_fin), 3),
             "csv_bytes": ruta_csv.stat().st_size,
-            "sql_id": sql_id,
-            "child_number": child,
         })
-        if antes and despues:
-            res["estadisticas_sesion"] = {k: despues.get(k, 0) - antes.get(k, 0) for k in STATS_SESION if k in despues}
-        else:
-            res["advertencias"].append("Sin permisos sobre v$mystat: no hay estadísticas de sesión.")
-        vs = stats_v_sql(cur, sql_id, child)
-        if vs:
-            res["v_sql"] = vs
-            res["plan_hash_value"] = vs.get("plan_hash_value")
-        else:
-            res["advertencias"].append("Sin datos de v$sql (permisos o cursor ya no está en memoria).")
+        res.setdefault("sql_id", hashlib.md5(re.sub(r"\s+", " ", sql).strip().encode("utf-8")).hexdigest()[:13])
 
         if historial:
             try:
                 res["comparacion_anterior"] = informe_resultado(cfg, carpeta, res)
             except Exception as e:
                 log.warning("No se pudo armar el informe del resultado: %s", str(e).splitlines()[0])
-        tipo_plan, plan = plan_ejecucion(cur, con, sql, sql_id, child, detallado)
+        tipo_plan, plan, notas = m.plan(con, ctx, res)
         res["tipo_plan"] = tipo_plan
-        if tipo_plan != "real":
-            res["advertencias"].append(f"Plan de ejecución {tipo_plan}: pide al DBA permiso SELECT sobre "
-                                       "v$session, v$sql, v$sql_plan y v$sql_plan_statistics_all para ver el plan real.")
+        if "_tablas_plan" in res:
+            res["tablas_plan"] = res.pop("_tablas_plan")
         encabezado = (f"Plan de ejecución ({tipo_plan.upper()})\nConsulta: {archivo.name}\n"
-                      f"Fecha: {inicio:%Y-%m-%d %H:%M:%S}\nsql_id: {sql_id}   plan_hash_value: {res.get('plan_hash_value', '-')}\n"
-                      + ("Columnas clave: Starts, E-Rows (estimadas) vs A-Rows (reales), A-Time, Buffers, Reads.\n"
-                         "Una gran diferencia entre E-Rows y A-Rows suele indicar estadísticas desactualizadas.\n"
-                         if tipo_plan == "real" and detallado else "")
-                      + "=" * 100 + "\n")
+                      f"Fecha: {inicio:%Y-%m-%d %H:%M:%S}\n" + (notas or "") + "=" * 100 + "\n")
         (carpeta / "plan_ejecucion.txt").write_text(encabezado + plan, encoding="utf-8")
-        if detallado:
-            cur.execute("alter session set statistics_level = TYPICAL")
         if contexto:
             try:
-                log.info("Recolectando contexto para el optimizador (estructura de tablas, índices, NLS)...")
-                escribir_paquete_optimizador(cur, con, carpeta, sql, res, tipo_plan, encabezado + plan)
+                log.info("Recolectando contexto para el optimizador (estructura de tablas, índices, configuración)...")
+                escribir_paquete_optimizador(con, carpeta, sql, res, tipo_plan, encabezado + plan, cur)
             except Exception as e:
                 log.warning("No se pudo armar el paquete para el optimizador: %s", str(e).splitlines()[0])
-        cur.close()
     except KeyboardInterrupt:
         res["estado"] = "CANCELADA"
         res["error"] = "Cancelada por el usuario (Ctrl+C)"
         log.error("Cancelada por el usuario.")
-        try:
-            con.cancel()
-        except Exception:
-            pass
+        m.cancelar(con)
         raise
     except Exception as e:
         if CANCELAR.is_set():
@@ -699,7 +678,14 @@ def ejecutar_una(con, cfg, archivo: Path, detallado: bool, carpeta: Path | None 
             res["error"] = str(e)
             log.error("ERROR: %s", e)
             handler.stream.write(traceback.format_exc())
+        try:
+            con.rollback()
+        except Exception:
+            pass
     finally:
+        if cur is not None or ctx:
+            m.cerrar_consulta(con, cur, ctx)
+        res.pop("_plan_args", None)
         res["fin"] = dt.datetime.now().isoformat(timespec="seconds")
         if res["estado"] != "OK" and ruta_csv.exists():
             ruta_csv.rename(carpeta / "resultado_INCOMPLETO.csv")
@@ -808,34 +794,49 @@ def tablas_de_sentencia(cur, con, sql: str) -> list[tuple[str, str]]:
     return tablas
 
 
-def escribir_paquete_optimizador(cur, con, carpeta: Path, sql: str, res: dict, tipo_plan: str, plan: str):
+def escribir_paquete_optimizador(con, carpeta: Path, sql: str, res: dict, tipo_plan: str, plan: str, cur_query=None):
     """Arma para_optimizar.md: todo lo que el optimizador necesita, listo para Claude o para pegar en Copilot."""
-    tablas = objetos_de_la_query(cur, con, sql, res.get("sql_id"), res.get("child_number"))
-    L = ["# Solicitud de optimización", "",
-         "Optimiza esta consulta Oracle **sin cambiar el resultado**. Todo lo que sigue fue medido o leído "
-         "automáticamente de la base de datos durante una ejecución real.", "",
-         "## 1. Query original", "", "```sql", sql, "```", "",
-         "## 2. Entorno", ""] + _lineas_entorno(cur, res.get("version_oracle")) + ["",
-         "## 3. Métricas medidas en esta ejecución", ""]
-    es = res.get("estadisticas_sesion") or {}
-    L += [f"- Fecha: {res.get('inicio')}",
-          f"- Duración total: {res.get('duracion_total_s')} s (hasta la 1ª fila: {res.get('tiempo_hasta_primera_fila_s')} s)",
-          f"- Filas devueltas: {res.get('filas')}",
-          f"- sql_id: {res.get('sql_id')} · plan_hash_value: {res.get('plan_hash_value', '-')}"]
-    L += [f"- {k}: {v}" for k, v in es.items()]
-    if not es:
-        L.append("- Estadísticas de sesión: sin permisos sobre v$mystat")
-    L += ["", "Columnas del resultado (nombre, tipo, largo, precisión, escala):", ""]
-    L += [f"- {c['nombre']}: {c['tipo'].replace('DB_TYPE_', '')}({c['largo']}, {c['precision']}, {c['escala']})"
-          for c in res.get("columnas_tipo", [])]
-    L += ["", f"## 4. Plan de ejecución ({tipo_plan})", "", "```", plan.strip(), "```", "",
-          "## 5. Estructura de las tablas usadas", ""]
-    L += _lineas_tablas(cur, tablas, sql)
-    L += ["## 6. Datos que no se pudieron obtener automáticamente", "",
-          "- Propósito funcional de la query (reporte / archivo de carga / cuadratura) y si importa el orden de filas.",
-          "- Si la fuente está congelada o recibe transacciones durante la extracción.", ""]
-    (carpeta / "para_optimizar.md").write_text("\n".join(L), encoding="utf-8")
-    log.info("Paquete para el optimizador listo: para_optimizar.md (%d tablas)", len(tablas))
+    m = motor_de(con)
+    propio = not (m.clave == "oracle" and cur_query is not None)
+    cur = con.cursor() if propio else cur_query
+    try:
+        tablas = m.tablas_consulta(con, cur, sql, res)
+        L = ["# Solicitud de optimización", "",
+             f"Optimiza esta consulta {m.nombre} **sin cambiar el resultado**. Todo lo que sigue fue medido o leído "
+             "automáticamente de la base de datos durante una ejecución real.", "",
+             "## 1. Query original", "", "```sql", sql, "```", "",
+             "## 2. Entorno", ""] + m.lineas_entorno(con, cur) + ["",
+             "## 3. Métricas medidas en esta ejecución", ""]
+        es = res.get("estadisticas_sesion") or {}
+        L += [f"- Fecha: {res.get('inicio')}",
+              f"- Duración total: {res.get('duracion_total_s')} s (hasta la 1ª fila: {res.get('tiempo_hasta_primera_fila_s')} s)",
+              f"- Filas devueltas: {res.get('filas')}",
+              f"- sql_id: {res.get('sql_id')} · plan_hash_value: {res.get('plan_hash_value', '-')}"]
+        L += [f"- {k}: {v}" for k, v in es.items()]
+        if not es:
+            L.append("- Estadísticas de sesión: sin permisos sobre v$mystat" if m.clave == "oracle"
+                     else "- Estadísticas de sesión: no disponibles")
+        L += ["", "Columnas del resultado (nombre, tipo, largo, precisión, escala):", ""]
+        L += [f"- {c['nombre']}: {c['tipo'].replace('DB_TYPE_', '')}({c['largo']}, {c['precision']}, {c['escala']})"
+              for c in res.get("columnas_tipo", [])]
+        L += ["", f"## 4. Plan de ejecución ({tipo_plan})", "", "```", plan.strip(), "```", "",
+              "## 5. Estructura de las tablas usadas", ""]
+        L += m.lineas_tablas(cur, tablas, sql)
+        L += ["## 6. Datos que no se pudieron obtener automáticamente", "",
+              "- Propósito funcional de la query (reporte / archivo de carga / cuadratura) y si importa el orden de filas.",
+              "- Si la fuente está congelada o recibe transacciones durante la extracción.", ""]
+        (carpeta / "para_optimizar.md").write_text("\n".join(L), encoding="utf-8")
+        log.info("Paquete para el optimizador listo: para_optimizar.md (%d tablas)", len(tablas))
+    finally:
+        if propio:
+            try:
+                cur.close()
+            except Exception:
+                pass
+            try:
+                con.rollback()
+            except Exception:
+                pass
 
 
 def _lineas_entorno(cur, version) -> list[str]:
@@ -976,16 +977,22 @@ def validar_equivalencia(con, sql_orig: str, sql_opt: str) -> dict:
     return r
 
 
+def validar(con, sql_orig: str, sql_opt: str) -> dict:
+    """Valida que dos consultas devuelvan exactamente lo mismo, con el método de cada motor."""
+    return motor_de(con).validar(con, sql_orig, sql_opt)
+
+
 def comparar_csv(est_o: dict, est_p: dict, csv_o: Path, csv_p: Path, encabezado: bool) -> dict:
     """Compara dos salidas ya generadas: columnas y filas como multiconjunto (contando duplicados)."""
     from collections import Counter
     r = {"advertencias": [], "metodo": "csv"}
     c1, c2 = est_o.get("columnas_tipo") or [], est_p.get("columnas_tipo") or []
+    claves = mt.motor(est_o.get("motor")).claves_columna
     dif = []
     if len(c1) != len(c2):
         dif.append(f"cantidad de columnas distinta: original {len(c1)}, optimizada {len(c2)}")
     for i, (a, b) in enumerate(zip(c1, c2), start=1):
-        for k in ("nombre", "tipo", "largo", "precision", "escala"):
+        for k in claves:
             if a.get(k) != b.get(k):
                 dif.append(f"columna {i} ({a.get('nombre')}): {k} {a.get(k)} ≠ {b.get(k)}")
     r["diferencias_columnas"] = dif
@@ -1134,7 +1141,8 @@ def informe_resultado(cfg, carpeta: Path, res: dict) -> dict:
     return comp
 
 
-def informe_script(base: Path, nombre: str, partes, resultados, no_ejecutadas):
+def informe_script(base: Path, nombre: str, partes, resultados, no_ejecutadas, motor=None):
+    tipo_sentencia = (motor or mt.ORACLE).tipo
     por = {r.get("etiqueta"): r for r in resultados}
     L = [f"# Informe del resultado · {nombre} (script completo)", "",
          "**No contiene datos**: solo conteos y comparaciones. El detalle de cada salida está en `<etiqueta>/informe_resultado.md`.", "",
@@ -1174,15 +1182,25 @@ def texto_validacion(r: dict) -> str:
         L += ["", "Advertencias:"] + [f"  - {a}" for a in r["advertencias"]]
     if r.get("muestra") or r.get("hay_muestra"):
         L += ["", "Hay una muestra de las filas distintas en diferencias_muestra.txt (queda solo en este PC: tiene datos)."]
-    L += ["", "Método: ambas queries en la misma transacción READ ONLY; comparación como multiconjunto",
-          "(agrupando todas las columnas con COUNT(*), en ambos sentidos), según el manual de equivalencias.",
+    L += ["", "Método: " + (r.get("metodo_texto") or mt.ORACLE.texto_metodo),
           f"Duración de la validación: {r.get('duracion_s')} s"]
     return "\n".join(L) + "\n"
 
 
+def metricas_de(r: dict) -> dict:
+    """Lecturas lógicas, físicas y CPU de una ejecución, en el formato común a todos los motores."""
+    if r.get("metricas"):
+        return r["metricas"]
+    es = r.get("estadisticas_sesion") or {}
+    return {"lecturas_logicas": es.get("session logical reads"), "lecturas_fisicas": es.get("physical reads"),
+            "cpu_s": es["CPU used by this session"] / 100 if "CPU used by this session" in es else None}
+
+
 def armar_resumen(r: dict) -> str:
+    m = mt.motor(r.get("motor"))
     L = [f"Consulta:   {r['consulta']}", f"Estado:     {r['estado']}", f"Inicio:     {r['inicio']}",
-         f"Fin:        {r.get('fin', '')}", f"Usuario:    {r['usuario']}   (Oracle {r['version_oracle']})"]
+         f"Fin:        {r.get('fin', '')}",
+         f"Usuario:    {r['usuario']}   ({m.nombre} {r.get('version_motor') or r.get('version_oracle', '')})"]
     if r.get("error"):
         L += ["", f"ERROR: {r['error']}"]
     if r.get("tipo") == "modificacion":
@@ -1193,9 +1211,10 @@ def armar_resumen(r: dict) -> str:
                 L.append(f"Filas afectadas: {miles(r['filas_afectadas'])}")
             L.append("Cambios confirmados (commit).")
         else:
-            L.append("No se aplicó (rollback). Ojo: en Oracle las sentencias DDL (TRUNCATE, CREATE, DROP...) no se pueden deshacer.")
+            L.append(m.nota_rollback())
         if r.get("dbms_output_lineas"):
-            L += ["", f"DBMS_OUTPUT: {r['dbms_output_lineas']} líneas en dbms_output.txt (queda solo en este PC: puede tener datos)."]
+            que = "DBMS_OUTPUT" if m.clave == "oracle" else "Mensajes del servidor"
+            L += ["", f"{que}: {r['dbms_output_lineas']} líneas en {m.archivo_mensajes} (queda solo en este PC: puede tener datos)."]
         return "\n".join(L) + "\n"
     if r["estado"] == "OK":
         L += ["", "--- Tiempos ---",
@@ -1214,10 +1233,11 @@ def armar_resumen(r: dict) -> str:
         if es:
             L += ["", "--- Estadísticas de la sesión durante la consulta ---"]
             for k, v in es.items():
-                extra = f"   (= {v / 100:.2f} s)" if k in ("CPU used by this session", "DB time") else ""
-                L.append(f"{k:<36} {miles(v):>16}{extra}")
-            if es.get("session logical reads") and r["filas"]:
-                L.append(f"\nLecturas lógicas por fila devuelta: {es['session logical reads'] / r['filas']:.1f}")
+                extra = f"   (= {v / 100:.2f} s)" if k in ("CPU used by this session", "DB time") and m.clave == "oracle" else ""
+                L.append(f"{k:<36} {miles(v) if isinstance(v, int) else v:>16}{extra}")
+            ll = metricas_de(r).get("lecturas_logicas")
+            if ll and r["filas"]:
+                L.append(f"\n{m.ETIQUETAS['lecturas_logicas'].capitalize()} por fila devuelta: {ll / r['filas']:.1f}")
     if r.get("advertencias"):
         L += ["", "--- Advertencias ---"] + [f"- {a}" for a in r["advertencias"]]
     return "\n".join(L) + "\n"
@@ -1235,13 +1255,14 @@ def ruta_historial(cfg) -> Path:
 
 def agregar_historial(cfg, r: dict):
     ruta = ruta_historial(cfg)
-    es = r.get("estadisticas_sesion") or {}
+    mm = metricas_de(r)
+    vacio = lambda v: "" if v is None else v
     fila = {
         "inicio": r["inicio"], "consulta": r["consulta"], "estado": r["estado"],
         "duracion_s": r.get("duracion_total_s", ""), "filas": r.get("filas", ""),
         "sql_id": r.get("sql_id", ""), "plan_hash_value": r.get("plan_hash_value", ""),
-        "lecturas_logicas": es.get("session logical reads", ""), "lecturas_fisicas": es.get("physical reads", ""),
-        "cpu_s": (es["CPU used by this session"] / 100) if "CPU used by this session" in es else "",
+        "lecturas_logicas": vacio(mm.get("lecturas_logicas")), "lecturas_fisicas": vacio(mm.get("lecturas_fisicas")),
+        "cpu_s": vacio(mm.get("cpu_s")),
         "carpeta": r["carpeta"], "error": (r.get("error") or "").replace("\n", " ")[:300],
     }
     nuevo = not ruta.exists()
@@ -1310,42 +1331,38 @@ def ejecutar_modificacion(con, cfg, archivo: Path, sql: str, carpeta: Path, nomb
     """Ejecuta una sentencia que no es SELECT (DELETE, TRUNCATE, UPDATE, INSERT, DDL, BEGIN...END).
     Si funciona hace commit; si falla hace rollback. Deja query.sql, log, resumen y estadísticas.
     ya_no_existe: texto del aviso si es un DROP de algo que se renombró a propósito (su "no existe" no es error)."""
+    m = motor_de(con)
     inicio = dt.datetime.now()
     carpeta.mkdir(parents=True, exist_ok=True)
     handler = configurar_log_archivo(carpeta / "ejecucion.log")
-    tipo = tipo_sentencia(sql)
+    tipo = m.tipo(sql)
     res = {"consulta": nombre, "archivo_origen": str(archivo), "inicio": inicio.isoformat(timespec="seconds"),
-           "estado": "ERROR", "carpeta": str(carpeta), "usuario": con.username, "version_oracle": con.version,
-           "tipo": "modificacion", "sentencia": tipo, "advertencias": []}
+           "estado": "ERROR", "carpeta": str(carpeta), "usuario": con.username, "motor": m.clave,
+           "version_motor": con.version, "tipo": "modificacion", "sentencia": tipo, "advertencias": []}
+    if m.clave == "oracle":
+        res["version_oracle"] = con.version
     cur = None
     try:
         log.info("=== %s (%s) ===", nombre, tipo)
-        (carpeta / "query.sql").write_text(sql + ("\n/\n" if tipo == "PL/SQL" else ";\n"), encoding="utf-8")
+        (carpeta / "query.sql").write_text(m.con_cierre(sql), encoding="utf-8")
         cur = con.cursor()
-        if tipo == "PL/SQL":
-            try:
-                cur.callproc("dbms_output.enable", [None])
-            except Exception:
-                pass
-        antes = snapshot_sesion(cur)
+        ctx = m.antes_modificacion(con, cur, tipo)
         t0 = time.perf_counter()
-        cur.execute(sql)
+        afectadas = m.ejecutar_modificacion(cur, sql)
         res["duracion_total_s"] = round(time.perf_counter() - t0, 3)
-        if tipo in DML:
-            res["filas"] = res["filas_afectadas"] = cur.rowcount
-        despues = snapshot_sesion(cur) if antes else None
-        if antes and despues:
-            res["estadisticas_sesion"] = {k: despues.get(k, 0) - antes.get(k, 0) for k in STATS_SESION if k in despues}
+        if tipo in DML and afectadas is not None:
+            res["filas"] = res["filas_afectadas"] = afectadas
+        m.despues_modificacion(con, cur, ctx, res)
         con.commit()
-        if tipo == "PL/SQL":
-            try:
-                salida = leer_dbms_output(cur)
-                if salida:
-                    res["dbms_output_lineas"] = len(salida)
-                    (carpeta / "dbms_output.txt").write_text("\n".join(salida) + "\n", encoding="utf-8")
-                    log.info("  DBMS_OUTPUT: %d líneas en dbms_output.txt", len(salida))
-            except Exception:
-                pass
+        try:
+            salida = m.mensajes(con, cur, ctx)
+            if salida:
+                res["dbms_output_lineas"] = len(salida)
+                (carpeta / m.archivo_mensajes).write_text("\n".join(salida) + "\n", encoding="utf-8")
+                log.info("  %s: %d líneas en %s", "DBMS_OUTPUT" if m.clave == "oracle" else "Mensajes del servidor",
+                         len(salida), m.archivo_mensajes)
+        except Exception:
+            pass
         res["estado"] = "OK"
         log.info("OK en %s s%s · cambios confirmados (commit)", res["duracion_total_s"],
                  f" · {miles(res['filas_afectadas'])} filas afectadas" if "filas_afectadas" in res else "")
@@ -1357,7 +1374,7 @@ def ejecutar_modificacion(con, cfg, archivo: Path, sql: str, carpeta: Path, nomb
         if CANCELAR.is_set():
             res["estado"], res["error"] = "CANCELADA", "Cancelada por el usuario"
             log.error("Cancelada por el usuario (rollback).")
-        elif ya_no_existe and re.search(r"ORA-(00942|01418|02289|04043)", str(e)):
+        elif ya_no_existe and m.es_no_existe(e):
             res["estado"], res["duracion_total_s"] = "OK", 0
             res["advertencias"].append(ya_no_existe)
             log.info("No había nada que borrar: %s", ya_no_existe)
@@ -1387,13 +1404,12 @@ def ejecutar_modificacion(con, cfg, archivo: Path, sql: str, carpeta: Path, nomb
 
 
 def metricas_parte(r: dict) -> dict:
-    es = r.get("estadisticas_sesion") or {}
+    mm = metricas_de(r)
     return {"etiqueta": r.get("etiqueta"), "estado": r["estado"], "carpeta": r["carpeta"],
             "tipo": r.get("sentencia") if r.get("tipo") == "modificacion" else "SELECT",
             "duracion_s": r.get("duracion_total_s"), "filas": r.get("filas"), "filas_afectadas": r.get("filas_afectadas"),
-            "lecturas_logicas": es.get("session logical reads"), "lecturas_fisicas": es.get("physical reads"),
-            "cpu_s": es["CPU used by this session"] / 100 if "CPU used by this session" in es else None,
-            "plan_hash_value": r.get("plan_hash_value"), "error": r.get("error")}
+            "lecturas_logicas": mm.get("lecturas_logicas"), "lecturas_fisicas": mm.get("lecturas_fisicas"),
+            "cpu_s": mm.get("cpu_s"), "plan_hash_value": r.get("plan_hash_value"), "error": r.get("error")}
 
 
 def _suma(valores):
@@ -1401,12 +1417,14 @@ def _suma(valores):
     return round(sum(v), 3) if v and len(v) == len(valores) else None
 
 
-def _objetivo_drop(sql: str) -> tuple[str | None, str] | None:
-    m = re.match(r'(?is)\s*drop\s+(?:table|index|sequence|view)\s+("[^"]+"|[A-Za-z][\w$#]*)(?:\s*\.\s*("[^"]+"|[A-Za-z][\w$#]*))?',
+def _objetivo_drop(sql: str, motor=None) -> tuple[str | None, str] | None:
+    motor = motor or mt.ORACLE
+    ident = r'"[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][\w$#@]*'
+    m = re.match(rf'(?is)\s*drop\s+(?:table|index|sequence|view)\s+(?:if\s+exists\s+)?({ident})(?:\s*\.\s*({ident}))?',
                  _sin_literales_ni_comentarios(sql))
     if not m:
         return None
-    limpio = lambda x: x[1:-1] if x.startswith('"') else x.upper()
+    limpio = motor.normalizar_id
     return (limpio(m.group(1)), limpio(m.group(2))) if m.group(2) else (None, limpio(m.group(1)))
 
 
@@ -1418,15 +1436,16 @@ def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: 
     con el script COMPLETO para el optimizador.
     renombrados: {(owner, nombre)} que se renombraron a _ANT antes de ejecutar; un DROP sobre ellos que diga
     "no existe" no detiene el script."""
+    m = motor_de(con)
     if partes is None:
         omitidas = []
-        partes = dividir_sentencias(texto, omitidas)
+        partes = m.dividir(texto, omitidas)
     omitidas = omitidas or []
     inicio = dt.datetime.now()
     base.mkdir(parents=True, exist_ok=True)
     (base / "archivo_original.sql").write_text(texto, encoding="utf-8")
     log.info("%s trae %d sentencias: %s", archivo.name, len(partes),
-             ", ".join(f"{e} ({tipo_sentencia(q)})" for e, q in partes))
+             ", ".join(f"{e} ({m.tipo(q)})" for e, q in partes))
     resultados, no_ejecutadas = [], []
     for i, (etiqueta, sql) in enumerate(partes):
         if CANCELAR.is_set():
@@ -1435,12 +1454,12 @@ def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: 
         nombre = f"{archivo.name}{SEP_PARTE}{etiqueta}"
         if avisar:
             avisar(nombre)
-        if es_consulta(sql):
+        if m.es_consulta(sql):
             r = ejecutar_una(con, cfg, archivo, detallado, carpeta=base / etiqueta, historial=historial,
                              contexto=False, sql_texto=sql, nombre=nombre)
         else:
             aviso_drop = None
-            obj = _objetivo_drop(sql) if renombrados else None
+            obj = _objetivo_drop(sql, m) if renombrados else None
             if obj and any(n == obj[1] and (obj[0] is None or o == obj[0]) for o, n in renombrados):
                 aviso_drop = (f"{obj[1]} ya no existía con ese nombre: la de la ejecución original se renombró "
                               f"a {obj[1]}_ANT para comparar.")
@@ -1453,19 +1472,19 @@ def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: 
             log.error("Se detuvo %s porque falló %s (modifica datos). No se ejecutaron: %s",
                       archivo.name, etiqueta, ", ".join(no_ejecutadas))
             break
-    m = [metricas_parte(r) for r in resultados]
+    mp = [metricas_parte(r) for r in resultados]
     resumen = {"tipo": "script", "archivo": archivo.name, "inicio": inicio.isoformat(timespec="seconds"),
-               "carpeta": str(base), "partes": m, "no_ejecutadas": no_ejecutadas, "omitidas": omitidas,
-               "salidas": [e for e, q in partes if es_consulta(q)],
-               "modifica": sorted({tipo_sentencia(q) for _, q in partes if not es_consulta(q)}),
-               "estado": "OK" if resultados and all(x["estado"] == "OK" for x in m) and not no_ejecutadas else "ERROR",
-               "duracion_s": _suma([x["duracion_s"] for x in m]),
-               "lecturas_logicas": _suma([x["lecturas_logicas"] for x in m]),
-               "cpu_s": _suma([x["cpu_s"] for x in m])}
+               "motor": m.clave, "carpeta": str(base), "partes": mp, "no_ejecutadas": no_ejecutadas, "omitidas": omitidas,
+               "salidas": [e for e, q in partes if m.es_consulta(q)],
+               "modifica": sorted({m.tipo(q) for _, q in partes if not m.es_consulta(q)}),
+               "estado": "OK" if resultados and all(x["estado"] == "OK" for x in mp) and not no_ejecutadas else "ERROR",
+               "duracion_s": _suma([x["duracion_s"] for x in mp]),
+               "lecturas_logicas": _suma([x["lecturas_logicas"] for x in mp]),
+               "cpu_s": _suma([x["cpu_s"] for x in mp])}
     (base / "script.json").write_text(json.dumps(resumen, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     if historial:
         try:
-            informe_script(base, archivo.name, partes, resultados, no_ejecutadas)
+            informe_script(base, archivo.name, partes, resultados, no_ejecutadas, m)
         except Exception as e:
             log.warning("No se pudo armar el informe del script: %s", str(e).splitlines()[0])
     if paquete and resumen["estado"] == "OK":
@@ -1479,38 +1498,47 @@ def ejecutar_script(con, cfg, archivo: Path, texto: str, base: Path, detallado: 
 
 def escribir_paquete_script(con, base: Path, nombre: str, texto: str, partes, resultados, omitidas, resumen):
     """para_optimizar.md de un script completo: todas las sentencias, sus métricas, planes y tablas."""
+    m = motor_de(con)
     cur = con.cursor()
     try:
         por_etiqueta = {r["etiqueta"]: r for r in resultados}
         tablas: list[tuple[str, str]] = []
         for etiqueta, sql in partes:
             r = por_etiqueta.get(etiqueta) or {}
-            if es_consulta(sql) and r.get("sql_id"):
-                t = objetos_de_la_query(cur, con, preparar_sql(sql), r["sql_id"], r.get("child_number"))
-            else:
-                t = tablas_de_sentencia(cur, con, sql)
-            tablas += [x for x in t if x not in tablas]
+            try:
+                if m.es_consulta(sql) and r.get("sql_id"):
+                    t = m.tablas_consulta(con, cur, m.preparar(sql), r)
+                else:
+                    t = m.tablas_sentencia(con, cur, sql)
+            except Exception as e:
+                log.warning("  (no se pudieron identificar las tablas de %s: %s)", etiqueta, str(e).splitlines()[0])
+                try:
+                    con.rollback()
+                except Exception:
+                    pass
+                t = []
+            tablas += [tuple(x) for x in t if tuple(x) not in tablas]
         tablas = tablas[:30]
         salidas = resumen["salidas"]
         L = ["# Solicitud de optimización: SCRIPT COMPLETO", "",
-             f"Optimiza este script Oracle completo (**{nombre}**, {len(partes)} sentencias que se ejecutan en orden en "
+             f"Optimiza este script {m.nombre} completo (**{nombre}**, {len(partes)} sentencias que se ejecutan en orden en "
              "una misma sesión) **sin cambiar lo que produce**. Todo lo que sigue fue medido o leído automáticamente "
              "de la base de datos durante una ejecución real.", "",
              "## 1. Script original", "", "```sql", texto.strip(), "```", ""]
         if omitidas:
-            L += ["Líneas de SQL*Plus que la herramienta omite al ejecutar (no son SQL): "
-                  + " | ".join(f"`{x}`" for x in omitidas[:15]), ""]
+            L += [("Líneas de SQL*Plus" if m.clave == "oracle" else "Líneas de comandos del cliente de consola")
+                  + " que la herramienta omite al ejecutar (no son SQL): " + " | ".join(f"`{x}`" for x in omitidas[:15]), ""]
         if any(e.startswith("parte_") for e, _ in partes):
             L += ["Algunas sentencias no traían etiqueta y la herramienta les asignó una. Este es el mismo script con "
                   "todas las etiquetas explícitas (úsalas en tu versión):", "", "```sql"]
-            L += [f"-- {e} ----------\n{q}" + ("\n/" if es_bloque_plsql(q) else ";") + "\n" for e, q in partes]
+            L += [f"-- {e} ----------\n{m.con_cierre(q)}" for e, q in partes]
             L += ["```", ""]
         L += ["Sentencias, tal como la herramienta las separa (la etiqueta sale del comentario que va antes de cada una):", ""]
-        L += [f"- **{e}**: {tipo_sentencia(q)}" + (" → genera una salida (CSV)" if es_consulta(q) else " → modifica datos")
+        L += [f"- **{e}**: {m.tipo(q)}" + (" → genera una salida (CSV)" if m.es_consulta(q) else " → modifica datos")
               for e, q in partes]
         L += ["", "Salidas que el script optimizado debe seguir entregando, con la misma etiqueta y exactamente el mismo "
               "resultado: " + (", ".join(salidas) if salidas else "ninguna (el script solo modifica datos)"), "",
-              "## 2. Entorno", ""] + _lineas_entorno(cur, con.version) + ["",
+              "## 2. Entorno", ""] + m.lineas_entorno(con, cur) + ["",
               "## 3. Métricas medidas en esta ejecución (por sentencia, en orden)", "",
               f"- Fecha: {resumen['inicio']}",
               f"- Duración total del script: {resumen['duracion_s']} s · lecturas lógicas totales: "
@@ -1526,8 +1554,8 @@ def escribir_paquete_script(con, base: Path, nombre: str, texto: str, partes, re
         L += ["", "## 4. Detalle por sentencia", ""]
         for etiqueta, sql in partes:
             r = por_etiqueta.get(etiqueta) or {}
-            L += [f"### {etiqueta} ({tipo_sentencia(sql)})", ""]
-            if es_consulta(sql):
+            L += [f"### {etiqueta} ({m.tipo(sql)})", ""]
+            if m.es_consulta(sql):
                 L += ["Columnas del resultado (nombre, tipo, largo, precisión, escala): "
                       + ", ".join(f"{c['nombre']} {c['tipo'].replace('DB_TYPE_', '')}({c['largo']}, {c['precision']}, {c['escala']})"
                                   for c in r.get("columnas_tipo", [])), ""]
@@ -1541,10 +1569,10 @@ def escribir_paquete_script(con, base: Path, nombre: str, texto: str, partes, re
                     L.append(f"- Filas afectadas: {r['filas_afectadas']}")
                 L.append("- Se confirmó con commit al terminar (la herramienta hace commit después de cada sentencia que modifica).")
                 if r.get("dbms_output_lineas"):
-                    L.append(f"- Imprimió {r['dbms_output_lineas']} líneas con DBMS_OUTPUT (no se incluyen: pueden tener datos).")
+                    L.append(f"- Imprimió {r['dbms_output_lineas']} líneas de mensajes (no se incluyen: pueden tener datos).")
                 L.append("")
         L += ["## 5. Estructura de las tablas usadas (todas las sentencias, sin repetir)", ""]
-        L += _lineas_tablas(cur, tablas, texto)
+        L += m.lineas_tablas(cur, tablas, texto)
         L += ["## 6. Datos que no se pudieron obtener automáticamente", "",
               "- Propósito funcional del script (reporte / archivo de carga / cuadratura / limpieza) y si importa el orden de filas.",
               "- Si la fuente está congelada o recibe transacciones mientras corre.", ""]
@@ -1552,6 +1580,11 @@ def escribir_paquete_script(con, base: Path, nombre: str, texto: str, partes, re
         log.info("Paquete del script completo listo: para_optimizar.md (%d sentencias, %d tablas)", len(partes), len(tablas))
     finally:
         cur.close()
+        if m.clave != "oracle":
+            try:
+                con.rollback()
+            except Exception:
+                pass
 
 
 def es_bloque_plsql(sql: str) -> bool:
@@ -1566,20 +1599,21 @@ def ejecutar_archivo(con, cfg, archivo: Path, detallado: bool, avisar=None) -> l
       Si una de estas falla, se detiene el resto del archivo (para no dejar un script a medias).
     Con varias sentencias, cada una queda en salidas/<archivo>/<fecha>/<Q1, Q2...>/ y el paquete para
     el optimizador es del script completo (salidas/<archivo>/<fecha>/para_optimizar.md)."""
+    m = motor_de(con)
     omitidas: list[str] = []
     texto = leer_sql(archivo)
     try:
-        partes = dividir_sentencias(texto, omitidas)
+        partes = m.dividir(texto, omitidas)
     except Exception:
         partes = []
     if omitidas:
-        log.warning("Se omitieron %d líneas que no son SQL (comandos de SQL*Plus): %s", len(omitidas),
+        log.warning("Se omitieron %d líneas que no son SQL (comandos del cliente de consola): %s", len(omitidas),
                     " | ".join(omitidas[:5]) + (" ..." if len(omitidas) > 5 else ""))
     fecha = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     if len(partes) <= 1:
         if avisar:
             avisar(archivo.name)
-        if partes and not es_consulta(partes[0][1]):
+        if partes and not m.es_consulta(partes[0][1]):
             return [ejecutar_modificacion(con, cfg, archivo, partes[0][1],
                                           carpeta_nueva(carpeta_salidas(cfg) / archivo.stem / fecha), archivo.name)]
         return [ejecutar_una(con, cfg, archivo, detallado, sql_texto=partes[0][1] if partes and omitidas else None)]
@@ -1608,7 +1642,8 @@ def ejecutar_lote(con, cfg, archivos: list[Path], detallado: bool) -> list[dict]
 # --------------------------------------------------------------------------- línea de comandos
 
 def main():
-    ap = argparse.ArgumentParser(description="Ejecuta consultas Oracle y guarda CSV + plan + estadísticas + log.")
+    ap = argparse.ArgumentParser(description="Ejecuta consultas (Oracle, PostgreSQL, MySQL/MariaDB, SQL Server o SQLite) "
+                                             "y guarda CSV + plan + estadísticas + log.")
     ap.add_argument("archivos", nargs="*", type=Path, help="archivos .sql a ejecutar")
     ap.add_argument("--probar-conexion", action="store_true", help="solo prueba la conexión y los permisos")
     ap.add_argument("--sin-detalle", action="store_true",
@@ -1628,15 +1663,19 @@ def main():
         for a in args.archivos:
             if not a.exists():
                 raise ErrorConfig(f"No existe el archivo: {a}")
-        usuario = input("Usuario Oracle: ").strip()
-        con = conectar(cfg, usuario, getpass.getpass(f"Contraseña de {usuario} (no se mostrará al escribir): "))
+        m = mt.de_config(cfg)
+        if m.necesita_clave(cfg[m.clave]):
+            usuario = input(f"Usuario de {m.nombre}: ").strip()
+            con = conectar(cfg, usuario, getpass.getpass(f"Contraseña de {usuario} (no se mostrará al escribir): "))
+        else:
+            con = conectar(cfg)
     except (ErrorConfig, ErrorConexion) as e:
         print(f"\n{e}\n")
         return 1
 
     if args.probar_conexion:
-        p = probar_conexion(con)
-        print(f"\nConexión OK  ->  BD: {p['bd']}   usuario: {p['usuario']}   servidor: {p['servidor']}   Oracle {p['version']}\n")
+        p = probar(con)
+        print(f"\nConexión OK  ->  BD: {p['bd']}   usuario: {p['usuario']}   servidor: {p['servidor']}   {p['motor']} {p['version']}\n")
         print("Permisos para estadísticas de optimización:")
         for x in p["permisos"]:
             print(f"  [{'OK' if x['ok'] else '--'}]  {x['nombre']}" + (f": {x['detalle']}" if x["detalle"] else ""))
@@ -1665,7 +1704,7 @@ def main():
         print(f"[{r['estado']}] {r['consulta']}: {detalle}\n        -> {r['carpeta']}")
     print("=" * 70)
     if cfg.getboolean("estadisticas", "notificar", fallback=True) and resultados:
-        notificar("Consultas Oracle terminadas",
+        notificar("Consultas terminadas",
                   f"{len(ok)} de {len(resultados)} OK" + ("" if len(ok) == len(resultados) else " — revisa los errores"))
     return 0 if len(ok) == len(resultados) else 2
 

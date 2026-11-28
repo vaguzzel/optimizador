@@ -27,21 +27,27 @@ import subprocess
 from pathlib import Path
 
 import ejecutar_query as eq
+import motores as mt
 import respaldo as rs
 
 CARPETA_AGENTE = eq.BASE / "optimizador"
 INSTRUCCIONES = CARPETA_AGENTE / "instrucciones_agente.txt"
 REGLAS = CARPETA_AGENTE / "Reglas de equivalencia Oracle.md"
+INSTRUCCIONES_MOTOR = CARPETA_AGENTE / "instrucciones_motor.txt"      # PostgreSQL, MySQL, SQL Server, SQLite
+
+
+def reglas_de(motor) -> Path:
+    return CARPETA_AGENTE / f"Reglas de equivalencia {motor.nombre.split(' /')[0]}.md"
 
 ADENDA_COMUN = """
-# MODO AUTOMÁTICO (herramienta "Consultas Oracle")
-- Recibes un paquete generado automáticamente desde una ejecución real en la base Oracle (ambiente de pruebas): el SQL, la versión de Oracle, NLS, el plan real (si hubo permisos), métricas medidas y la estructura de las tablas (columnas usadas, NOT NULL, PK/UNIQUE/FK, índices, estadísticas). Es evidencia: no pidas lo que ya está. Lo que falte (por ejemplo el propósito funcional), decláralo como supuesto.
+# MODO AUTOMÁTICO (herramienta "Optimizador")
+- Recibes un paquete generado automáticamente desde una ejecución real en la base {motor} (ambiente de pruebas): el SQL, la versión y configuración del motor, el plan (real si se pudo medir), métricas medidas y la estructura de las tablas (columnas usadas, NOT NULL, PK/UNIQUE/FK, índices, estadísticas). Es evidencia: no pidas lo que ya está. Lo que falte (por ejemplo el propósito funcional), decláralo como supuesto.
 - Tú no ejecutas nada. La herramienta ejecutará tu propuesta y validará la equivalencia automáticamente. Igual incluye el script de validación en tu respuesta.
 - Si se incluyen iteraciones anteriores, trae sus resultados MEDIDOS: aprende de ellos. No repitas un cambio que no mejoró ni uno que no fue equivalente.
 """
 
 ADENDA_QUERY = """
-- La herramienta valida comparando columnas, conteos y la diferencia como multiconjunto en ambos sentidos, en una transacción READ ONLY.
+- La herramienta valida comparando columnas, conteos y la diferencia como multiconjunto en ambos sentidos, en la misma foto de los datos ({validacion}).
 - La query ejecutable que propongas debe ser UNA sola sentencia SELECT o WITH, sin ";" final, ejecutable tal cual (sin DDL previo). Si tu mejor propuesta requiere DDL (índices, estadísticas), déjala en las alternativas y, como query ejecutable, entrega la mejor versión que no lo requiera (por ejemplo con hints) o ninguna.
 - Al FINAL de tu respuesta agrega exactamente este bloque, que la herramienta lee:
 
@@ -55,14 +61,14 @@ query optimizada completa (vacío si SIN CAMBIOS)
 
 ADENDA_SCRIPT = """
 # MODO SCRIPT COMPLETO
-- Lo que recibes es un SCRIPT ENTERO: varias sentencias que la herramienta ejecuta en orden, en una misma sesión. Cada SELECT genera su propia salida (un CSV). Cada sentencia que modifica datos (DELETE, INSERT, UPDATE, MERGE, TRUNCATE, bloques PL/SQL...) recibe commit apenas termina bien; si una falla, se hace rollback de esa sentencia y el resto del script no se ejecuta.
-- Optimiza el script COMO UN TODO, no cada sentencia por separado: tiempo total, trabajo repetido entre sentencias (las mismas tablas grandes leídas varias veces, los mismos filtros o subconsultas repetidos), el orden de las sentencias, y la forma de limpiar o cargar (DELETE masivo, INSERT /*+ APPEND */, commits, etc.). Prioriza las sentencias que más pesan según las métricas medidas.
+- Lo que recibes es un SCRIPT ENTERO: varias sentencias que la herramienta ejecuta en orden, en una misma sesión. Cada SELECT genera su propia salida (un CSV). Cada sentencia que modifica datos (DELETE, INSERT, UPDATE, MERGE, TRUNCATE, bloques...) recibe commit apenas termina bien; si una falla, se hace rollback de esa sentencia y el resto del script no se ejecuta.
+- Optimiza el script COMO UN TODO, no cada sentencia por separado: tiempo total, trabajo repetido entre sentencias (las mismas tablas grandes leídas varias veces, los mismos filtros o subconsultas repetidos), el orden de las sentencias, y la forma de limpiar o cargar ({carga}). Prioriza las sentencias que más pesan según las métricas medidas.
 - Debe producir EXACTAMENTE las mismas salidas: cada SELECT original que genera salida debe seguir existiendo con la MISMA etiqueta y devolver exactamente el mismo resultado (mismas columnas, filas, duplicados y orden si tiene ORDER BY). La herramienta compara cada salida por su etiqueta. Puedes reescribir cualquier sentencia, pero no fusionar dos salidas en una ni eliminar una.
 - La etiqueta es una línea de comentario justo antes de la sentencia, con este formato exacto: "-- Q1 ----------" (nombre de la etiqueta y al menos tres guiones). Conserva las etiquetas que muestra el paquete. Si agregas una sentencia nueva, dale una etiqueta nueva que no choque con las existentes.
-- Las sentencias que modifican datos deben dejar la base EXACTAMENTE en el mismo estado final que el original. Cambiar DELETE por TRUNCATE no es equivalente en general (TRUNCATE es DDL: hace commit implícito, no dispara triggers, no se puede deshacer, exige otros privilegios y falla con FK habilitadas que la referencian): si lo propones, el ESTADO debe ser REQUIERE CONFIRMACIÓN y explicas la condición.
+- Las sentencias que modifican datos deben dejar la base EXACTAMENTE en el mismo estado final que el original. Cambiar DELETE por TRUNCATE no es equivalente en general ({truncate}): si lo propones, el ESTADO debe ser REQUIERE CONFIRMACIÓN y explicas la condición.
 - No crees objetos permanentes nuevos (índices, tablas, vistas, GTT, estadísticas) dentro del script ejecutable: eso va en las alternativas A/C. El script ejecutable no debe necesitar DDL previo.
 - Si una sentencia no se puede mejorar, déjala tal cual (idéntica). En el punto 5 del formato entrega el SCRIPT COMPLETO optimizado, sin abreviar.
-- Formato del script: cada sentencia SQL termina en ";"; los bloques PL/SQL (BEGIN/DECLARE/CREATE PROCEDURE...) terminan con una línea que tiene solo "/". Sin comandos de SQL*Plus (SET, PROMPT, SPOOL...).
+- Formato del script: {formato}
 - Al FINAL de tu respuesta agrega exactamente este bloque, que la herramienta lee:
 
 === PARA LA HERRAMIENTA ===
@@ -128,13 +134,13 @@ def ruta_claude(cfg) -> str:
 
 
 def metricas(est: dict) -> dict:
-    es = est.get("estadisticas_sesion") or {}
+    mm = eq.metricas_de(est)
     return {
         "duracion_s": est.get("duracion_total_s"),
         "filas": est.get("filas"),
-        "lecturas_logicas": es.get("session logical reads"),
-        "lecturas_fisicas": es.get("physical reads"),
-        "cpu_s": es["CPU used by this session"] / 100 if "CPU used by this session" in es else None,
+        "lecturas_logicas": mm.get("lecturas_logicas"),
+        "lecturas_fisicas": mm.get("lecturas_fisicas"),
+        "cpu_s": mm.get("cpu_s"),
         "plan_hash_value": est.get("plan_hash_value"),
     }
 
@@ -208,13 +214,56 @@ def _historia(carpeta: Path) -> str:
     return "\n".join(L)
 
 
-def _sistema(script: bool) -> str:
-    if not INSTRUCCIONES.exists():
-        raise ErrorOptimizador(f"Falta {INSTRUCCIONES}")
-    partes = [INSTRUCCIONES.read_text(encoding="utf-8")]
-    if REGLAS.exists():
-        partes.append("\n\n# DOCUMENTO DE CONOCIMIENTO: Reglas de equivalencia Oracle\n\n" + REGLAS.read_text(encoding="utf-8"))
-    partes.append(ADENDA_COMUN + (ADENDA_SCRIPT if script else ADENDA_QUERY))
+# Lo que cambia de un motor a otro en las instrucciones del modo automático
+DETALLES = {
+    "oracle": {"carga": "DELETE masivo, INSERT /*+ APPEND */, commits, etc.",
+               "truncate": "TRUNCATE es DDL: hace commit implícito, no dispara triggers, no se puede deshacer, exige otros "
+                           "privilegios y falla con FK habilitadas que la referencian",
+               "formato": 'cada sentencia SQL termina en ";"; los bloques PL/SQL (BEGIN/DECLARE/CREATE PROCEDURE...) terminan '
+                          'con una línea que tiene solo "/". Sin comandos de SQL*Plus (SET, PROMPT, SPOOL...).'},
+    "postgresql": {"carga": "DELETE masivo, INSERT ... SELECT, tablas UNLOGGED para pasos intermedios, commits, etc.",
+                   "truncate": "TRUNCATE no dispara triggers ON DELETE, toma un bloqueo ACCESS EXCLUSIVE, reinicia o no las "
+                               "secuencias según RESTART IDENTITY y falla si otra tabla la referencia con FK (salvo CASCADE, "
+                               "que borra más)",
+                   "formato": 'cada sentencia termina en ";"; los bloques (DO $$ ... $$, CREATE FUNCTION ... AS $$ ... $$) usan '
+                              'comillas de dólar. Sin comandos de psql (líneas que empiezan con barra invertida).'},
+    "mysql": {"carga": "DELETE masivo por lotes, INSERT ... SELECT, commits, etc.",
+              "truncate": "TRUNCATE es DDL: hace commit implícito, no dispara triggers, reinicia el AUTO_INCREMENT y falla si "
+                          "otra tabla la referencia con FK",
+              "formato": 'cada sentencia termina en ";". Si un procedimiento o trigger lleva ";" adentro, enciérralo con '
+                         '"DELIMITER $$" antes y "$$" + "DELIMITER ;" después.'},
+    "sqlserver": {"carga": "DELETE masivo por lotes, INSERT ... SELECT WITH (TABLOCK), SELECT ... INTO, commits, etc.",
+                  "truncate": "TRUNCATE no dispara triggers, reinicia el IDENTITY, exige ALTER sobre la tabla y falla si otra "
+                              "tabla la referencia con FK",
+                  "formato": 'cada sentencia termina en ";". Lo que deba ir junto en un lote (DECLARE de variables, IF/WHILE, '
+                             'CREATE PROCEDURE/VIEW...) termina con una línea que tiene solo "GO". Sin comandos de sqlcmd (:setvar...).'},
+    "sqlite": {"carga": "DELETE masivo, INSERT ... SELECT, transacciones, etc.",
+               "truncate": "SQLite no tiene TRUNCATE: DELETE sin WHERE ya es rápido",
+               "formato": 'cada sentencia termina en ";" (los triggers CREATE TRIGGER ... BEGIN ... END; van completos).'},
+}
+
+
+def _sistema(script: bool, motor=None) -> str:
+    motor = motor or mt.ORACLE
+    if motor.clave == "oracle":
+        if not INSTRUCCIONES.exists():
+            raise ErrorOptimizador(f"Falta {INSTRUCCIONES}")
+        partes = [INSTRUCCIONES.read_text(encoding="utf-8")]
+        if REGLAS.exists():
+            partes.append("\n\n# DOCUMENTO DE CONOCIMIENTO: Reglas de equivalencia Oracle\n\n" + REGLAS.read_text(encoding="utf-8"))
+    else:
+        if not INSTRUCCIONES_MOTOR.exists():
+            raise ErrorOptimizador(f"Falta {INSTRUCCIONES_MOTOR}")
+        partes = [INSTRUCCIONES_MOTOR.read_text(encoding="utf-8").replace("{MOTOR}", motor.nombre)]
+        reglas = reglas_de(motor)
+        if reglas.exists():
+            partes.append(f"\n\n# DOCUMENTO DE CONOCIMIENTO: Reglas de equivalencia {motor.nombre}\n\n"
+                          + reglas.read_text(encoding="utf-8"))
+    d = DETALLES[motor.clave]
+    adenda = ADENDA_COMUN + (ADENDA_SCRIPT if script else ADENDA_QUERY)
+    adenda = (adenda.replace("{motor}", motor.nombre).replace("{validacion}", motor.texto_metodo.split(";")[0])
+              .replace("{carga}", d["carga"]).replace("{truncate}", d["truncate"]).replace("{formato}", d["formato"]))
+    partes.append(adenda)
     return "\n".join(partes)
 
 
@@ -232,25 +281,26 @@ def interpretar(texto: str) -> dict:
             "query": (q.group(1).strip() if q else "")}
 
 
-def revisar_script_propuesto(texto: str, original: dict) -> list[str]:
+def revisar_script_propuesto(texto: str, original: dict, motor=None) -> list[str]:
     """Comprueba que el script propuesto se pueda ejecutar y conserve todas las salidas.
     Devuelve los tipos de sentencias que modifican datos. Lanza ValueError si no sirve."""
+    m = motor or mt.motor(original.get("motor"))
     omitidas: list[str] = []
-    partes = eq.dividir_sentencias(texto, omitidas)
+    partes = m.dividir(texto, omitidas)
     if not partes:
         raise ValueError("no trae ninguna sentencia.")
     for e, q in partes:
-        if eq.es_consulta(q):
+        if m.es_consulta(q):
             try:
-                eq.preparar_sql(q)
+                m.preparar(q)
             except ValueError as x:
                 raise ValueError(f"la sentencia {e} no es válida: {x}") from None
-    salidas = [e for e, q in partes if eq.es_consulta(q)]
+    salidas = [e for e, q in partes if m.es_consulta(q)]
     faltan = [e for e in original.get("salidas", []) if e not in salidas]
     if faltan:
         raise ValueError("no conserva las salidas " + ", ".join(faltan) +
                          " (cada SELECT original debe seguir con su misma etiqueta).")
-    return sorted({eq.tipo_sentencia(q) for _, q in partes if not eq.es_consulta(q)})
+    return sorted({m.tipo(q) for _, q in partes if not m.es_consulta(q)})
 
 
 def analizar(carpeta: Path, cfg) -> dict:
@@ -259,6 +309,7 @@ def analizar(carpeta: Path, cfg) -> dict:
     if not paquete.exists():
         raise ErrorOptimizador("Esta ejecución no tiene paquete para optimizar (para_optimizar.md). Vuelve a ejecutarla.")
     script = es_script(carpeta)
+    motor = mt.de_ejecucion(carpeta)
     n = len(iteraciones(carpeta)) + 1
     it = carpeta_opt(carpeta) / f"iteracion_{n}"
     it.mkdir(parents=True, exist_ok=True)
@@ -269,7 +320,7 @@ def analizar(carpeta: Path, cfg) -> dict:
         prompt += "\n\n## 7. Iteraciones anteriores (resultados medidos)\n\n" + historia
         prompt += f"\nEsta es la iteración {n}: propone una mejora nueva basada en lo medido.\n"
     sistema = it / "_instrucciones_usadas.md"
-    sistema.write_text(_sistema(script), encoding="utf-8")
+    sistema.write_text(_sistema(script, motor), encoding="utf-8")
 
     cmd = [ruta_claude(cfg), "-p", "Optimiza según tus instrucciones el paquete que recibes por la entrada estándar.",
            "--output-format", "json", "--tools", "", "--no-session-persistence",
@@ -307,9 +358,9 @@ def analizar(carpeta: Path, cfg) -> dict:
         nombre = "script_optimizado.sql" if script else "query_optimizada.sql"
         try:
             if script:
-                estado["modifica"] = revisar_script_propuesto(info["query"], _leer_json(carpeta / "script.json"))
+                estado["modifica"] = revisar_script_propuesto(info["query"], _leer_json(carpeta / "script.json"), motor)
             else:
-                eq.preparar_sql(info["query"])
+                motor.preparar(info["query"])
             (it / nombre).write_text(info["query"] + "\n", encoding="utf-8")
             estado["tiene_query"] = True
             estado["archivo"] = str(it / nombre)
@@ -327,6 +378,7 @@ def ejecutar_y_validar(con, cfg, carpeta: Path, n: int, aceptados: list[str] | N
     """aceptados: objetos que la persona aceptó renombrar/borrar antes de ejecutar (ver respaldo.plan_validar)."""
     carpeta = Path(carpeta)
     it = carpeta_opt(carpeta) / f"iteracion_{n}"
+    _mismo_motor(con, carpeta)
     if es_script(carpeta):
         comp = _validar_script(con, cfg, carpeta, it, n, aceptados)
     else:
@@ -336,6 +388,13 @@ def ejecutar_y_validar(con, cfg, carpeta: Path, n: int, aceptados: list[str] | N
     st["validada"] = comp.get("estado_ejecucion") == "OK"
     _escribir_json(it / "estado.json", st)
     return comp
+
+
+def _mismo_motor(con, carpeta: Path):
+    hecho, ahora = mt.de_ejecucion(carpeta), eq.motor_de(con)
+    if hecho.clave != ahora.clave:
+        raise ErrorOptimizador(f"Esta ejecución se hizo en {hecho.nombre} y ahora estás conectada a {ahora.nombre}. "
+                               f"Cambia el motor en ajustes para validarla.")
 
 
 def _validar_query(con, cfg, carpeta: Path, it: Path, n: int) -> dict:
@@ -349,9 +408,10 @@ def _validar_query(con, cfg, carpeta: Path, it: Path, n: int) -> dict:
     comp = {"modo": "query", "original": metricas(original), "optimizada": metricas(res),
             "estado_ejecucion": res["estado"], "error_ejecucion": res.get("error")}
     if res["estado"] == "OK":
-        sql_orig = eq.preparar_sql((carpeta / "query.sql").read_text(encoding="utf-8-sig"))
-        sql_opt = eq.preparar_sql(q_opt.read_text(encoding="utf-8"))
-        val = eq.validar_equivalencia(con, sql_orig, sql_opt)
+        m = eq.motor_de(con)
+        sql_orig = m.preparar((carpeta / "query.sql").read_text(encoding="utf-8-sig"))
+        sql_opt = m.preparar(q_opt.read_text(encoding="utf-8"))
+        val = eq.validar(con, sql_orig, sql_opt)
         val["hay_muestra"] = eq.guardar_muestra(it, {"": val.pop("muestra", [])})
         (it / "validacion.txt").write_text(eq.texto_validacion(val), encoding="utf-8")
         comp["validacion"] = val
@@ -364,6 +424,7 @@ def plan_tablas(con, carpeta: Path, n: int) -> dict:
     q_opt = carpeta_opt(carpeta) / f"iteracion_{n}" / "script_optimizado.sql"
     if not es_script(carpeta) or not q_opt.exists():
         return {"renombrar": [], "borrar": [], "conflictos": []}
+    _mismo_motor(con, carpeta)
     return rs.plan_validar(con, carpeta, q_opt.read_text(encoding="utf-8"))
 
 
@@ -417,8 +478,9 @@ def _validar_script(con, cfg, carpeta: Path, it: Path, n: int = 0, aceptados: li
             salidas.append(item)
             continue
         ca, cb = Path(a["carpeta"]), Path(b["carpeta"])
-        sql_a = eq.preparar_sql((ca / "query.sql").read_text(encoding="utf-8-sig"))
-        sql_b = eq.preparar_sql((cb / "query.sql").read_text(encoding="utf-8-sig"))
+        m = eq.motor_de(con)
+        sql_a = m.preparar((ca / "query.sql").read_text(encoding="utf-8-sig"))
+        sql_b = m.preparar((cb / "query.sql").read_text(encoding="utf-8-sig"))
         if _normalizar(sql_a) == _normalizar(sql_b) and directo:
             item.update(equivalente=True, sin_cambios=True, motivo="Sentencia sin cambios.",
                         filas_original=a.get("filas"), filas_optimizada=b.get("filas"),
@@ -429,7 +491,7 @@ def _validar_script(con, cfg, carpeta: Path, it: Path, n: int = 0, aceptados: li
             if directo:
                 try:
                     eq.log.info("Validando la salida %s...", e)
-                    v = eq.validar_equivalencia(con, sql_a, sql_b)
+                    v = eq.validar(con, sql_a, sql_b)
                     v["metodo"] = "sql"
                 except Exception as x:
                     eq.log.warning("No se pudo validar %s re-ejecutando (%s); comparo las salidas generadas.",
@@ -460,6 +522,7 @@ def _validar_script(con, cfg, carpeta: Path, it: Path, n: int = 0, aceptados: li
                             if eq_ok else "Tablas que crea el script distintas a las de la original: " + ", ".join(distintas) + ".")
     comp["validacion"] = {
         "equivalente": eq_ok, "metodo": "sql" if directo else "csv", "salidas": salidas, "advertencias": advertencias,
+        "metodo_texto": eq.motor_de(con).texto_metodo,
         "tablas": tablas,
         "tablas_iguales": (not distintas) if any(t.get("equivalente") is not None for t in tablas) else None,
         "motivo": (f"Las {len(salidas)} salidas son idénticas a las del original." if eq_ok and salidas
@@ -478,8 +541,8 @@ def texto_validacion_script(comp: dict) -> str:
     v = comp["validacion"]
     L = ["VALIDACIÓN DEL SCRIPT COMPLETO", "=" * 60, "",
          "RESULTADO: EQUIVALENTE ✓" if v["equivalente"] else "RESULTADO: NO EQUIVALENTE ✕", v["motivo"], "",
-         "Método: " + ("cada salida se re-ejecutó (original y optimizada) en la misma transacción READ ONLY y se comparó "
-                       "como multiconjunto en ambos sentidos." if v["metodo"] == "sql"
+         "Método: " + ("cada salida se re-ejecutó (original y optimizada): " + (v.get("metodo_texto") or "en la misma "
+                       "transacción READ ONLY, comparada como multiconjunto en ambos sentidos.") if v["metodo"] == "sql"
                        else "se compararon las salidas (CSV) que generó cada ejecución, como multiconjunto."), ""]
     for s in v["salidas"]:
         L.append(f"--- {s['etiqueta']}: {'IGUAL ✓' if s.get('equivalente') else 'DISTINTA ✕'}"
@@ -537,13 +600,15 @@ def estado(carpeta: Path) -> dict:
         st.update(carpeta=str(it), informe=str(it / "informe.md"), comparacion=comp or None,
                   archivo=str(prop) if prop else None)
         its.append(st)
+    motor = mt.de_ejecucion(carpeta)
     base = {"carpeta": str(carpeta), "tiene_paquete": (carpeta / "para_optimizar.md").exists(),
-            "paquete": str(carpeta / "para_optimizar.md"), "iteraciones": its}
+            "paquete": str(carpeta / "para_optimizar.md"), "iteraciones": its,
+            "motor": {"clave": motor.clave, "nombre": motor.nombre, "etiquetas": motor.ETIQUETAS}}
     if script:
         sc = _leer_json(carpeta / "script.json")
         r = rs.leer(carpeta)
         if r:
-            base["respaldo"] = {"estado": r.get("estado"), "ultima_vuelta": r.get("ultima_vuelta"),
+            base["respaldo"] = {"estado": r.get("estado"), "ultima_vuelta": r.get("ultima_vuelta"), "papelera": motor.papelera,
                                 "vuelta_confirmada": r.get("vuelta_confirmada"), "inicio": r.get("inicio"),
                                 "objetos": [{"tipo": o["tipo"], "nombre": o["nombre"], "respaldo": o["respaldo"],
                                              "filas": o.get("filas"), "mb": o.get("mb")} for o in r.get("objetos", [])]}

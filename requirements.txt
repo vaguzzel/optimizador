@@ -1,4 +1,8 @@
 oracledb>=26.2
 pywebview>=6.2
+# drivers de los otros motores (se cargan solo si eliges ese motor)
+psycopg[binary]>=3.2
+PyMySQL>=1.1
+pyodbc>=5.2
 # solo para regenerar el ícono (build/crear_icono.py)
 pillow>=13.0

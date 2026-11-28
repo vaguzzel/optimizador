@@ -35,7 +35,8 @@ import ejecutar_query as eq
 
 REPO_SUGERIDO = "proceso-optimizacion-queries"
 MARCA_INICIO = "# --- Consultas Oracle (no borrar) ---"
-ARCHIVOS_DATOS = ["*.csv", "*.tsv", "*.xls", "*.xlsx", "dbms_output.txt", "diferencias_muestra.txt"]
+ARCHIVOS_DATOS = ["*.csv", "*.tsv", "*.xls", "*.xlsx", "dbms_output.txt", "mensajes_servidor.txt", "diferencias_muestra.txt",
+                  "*.db", "*.sqlite", "*.sqlite3"]
 REGLAS_IGNORAR = ARCHIVOS_DATOS + ["_instrucciones_usadas.md", "__pycache__/"]
 GITIGNORE = (MARCA_INICIO + "\n"
              "# Los resultados tienen datos de personas: se quedan solo en tu PC, nunca se suben a GitHub.\n"

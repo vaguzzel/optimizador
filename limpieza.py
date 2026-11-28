@@ -22,7 +22,7 @@ from pathlib import Path
 
 import ejecutar_query as eq
 
-DATOS_ARCHIVO = ["*.csv", "*.tsv", "diferencias_muestra.txt", "dbms_output.txt"]
+DATOS_ARCHIVO = ["*.csv", "*.tsv", "diferencias_muestra.txt", "dbms_output.txt", "mensajes_servidor.txt"]
 
 
 def _leer(p: Path) -> dict:

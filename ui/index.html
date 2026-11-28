@@ -334,6 +334,19 @@ th.num{text-align:right}
 .pasos-guia li::before{content:counter(p); position:absolute; left:0; top:2px; width:26px; height:26px; border-radius:50%;
   display:grid; place-items:center; color:#fff; font-weight:700; font-size:13px; background:var(--nav-2)}
 .fila-ruta{display:flex; gap:8px} .fila-ruta .campo{flex:1}
+.motores{display:flex; flex-wrap:wrap; gap:10px; margin:8px 0 14px}
+.motor{position:relative; cursor:pointer}
+.motor input{position:absolute; opacity:0; pointer-events:none}
+.motor span{display:inline-flex; align-items:center; gap:6px; padding:7px 16px; border-radius:999px; font-weight:700; font-size:14px;
+  color:var(--tinta-2); background:var(--papel-2); border:2px solid #fff; box-shadow:0 0 0 1.5px var(--marco-2);
+  transition:transform .15s, box-shadow .15s}
+.motor span::before{content:"✧"; font-size:11px; opacity:.6}
+.motor:hover span{transform:translateY(-1px)}
+.motor input:checked + span{color:var(--tinta-btn); text-shadow:0 1px 0 rgba(255,255,255,.9);
+  background:linear-gradient(180deg,#f4fbff 0%,#d4ecff 46%,#aad6fb 54%,#c6e5ff 100%);
+  box-shadow:0 0 0 1.5px #6f9be8, inset 0 2px 0 rgba(255,255,255,.95), 0 4px 10px -4px rgba(70,120,210,.45)}
+.motor input:checked + span::before{opacity:1}
+.motor input:focus-visible + span{outline:3px solid var(--lila); outline-offset:2px}
 
 /* ---------- modal y avisos ---------- */
 .velo{position:fixed; inset:0; z-index:20; background:rgba(40,85,140,.28); backdrop-filter:blur(3px); display:grid; place-items:center; padding:16px}
@@ -497,14 +510,42 @@ th.num{text-align:right}
     <!-- ============ AJUSTES ============ -->
     <section class="tab" id="tab-ajustes">
       <h2 class="titulo-sec">ajustes</h2>
-      <p class="tenue">Datos del servidor de la base de datos. El usuario y la contraseña no van aquí: cada persona los escribe al entrar.</p>
+      <p class="tenue">Elige el motor y los datos del servidor. El usuario y la contraseña no van aquí: cada persona los escribe al entrar.</p>
       <form id="formAjustes" autocomplete="off">
         <div class="subtitulo">conexión</div>
-        <div class="form">
+        <div class="motores" role="radiogroup" aria-label="motor de base de datos">
+          <label class="motor"><input type="radio" name="conexion.motor" value="oracle"><span>Oracle</span></label>
+          <label class="motor"><input type="radio" name="conexion.motor" value="postgresql"><span>PostgreSQL</span></label>
+          <label class="motor"><input type="radio" name="conexion.motor" value="mysql"><span>MySQL / MariaDB</span></label>
+          <label class="motor"><input type="radio" name="conexion.motor" value="sqlserver"><span>SQL Server</span></label>
+          <label class="motor"><input type="radio" name="conexion.motor" value="sqlite"><span>SQLite</span></label>
+        </div>
+        <div class="form" data-motor="oracle">
           <label>host <input class="campo" name="oracle.host" placeholder="10.0.0.5 o servidor.empresa.cl"></label>
           <label>puerto <input class="campo" name="oracle.puerto" inputmode="numeric" placeholder="1521"></label>
           <label>service name <small>lo más común</small><input class="campo" name="oracle.service_name"></label>
           <label>sid <small>si la base se identifica por SID</small><input class="campo" name="oracle.sid"></label>
+        </div>
+        <div class="form oculto" data-motor="postgresql">
+          <label>host <input class="campo" name="postgresql.host" placeholder="10.0.0.5 o servidor.empresa.cl"></label>
+          <label>puerto <input class="campo" name="postgresql.puerto" inputmode="numeric" placeholder="5432"></label>
+          <label>base de datos <input class="campo" name="postgresql.base"></label>
+          <label>esquemas <small>opcional: search_path, separados por coma</small><input class="campo" name="postgresql.esquema" placeholder="public"></label>
+        </div>
+        <div class="form oculto" data-motor="mysql">
+          <label>host <input class="campo" name="mysql.host" placeholder="10.0.0.5 o servidor.empresa.cl"></label>
+          <label>puerto <input class="campo" name="mysql.puerto" inputmode="numeric" placeholder="3306"></label>
+          <label>base de datos <input class="campo" name="mysql.base"></label>
+        </div>
+        <div class="form oculto" data-motor="sqlserver">
+          <label>host <input class="campo" name="sqlserver.host" placeholder="servidor.empresa.cl o localhost"></label>
+          <label>instancia <small>opcional, p. ej. SQLEXPRESS (se ignora el puerto)</small><input class="campo" name="sqlserver.instancia"></label>
+          <label>puerto <input class="campo" name="sqlserver.puerto" inputmode="numeric" placeholder="1433"></label>
+          <label>base de datos <input class="campo" name="sqlserver.base"></label>
+          <label class="interruptor"><input type="checkbox" name="sqlserver.autenticacion_windows"> entrar con mi usuario de Windows <span class="tenue">(no pide usuario ni contraseña)</span></label>
+        </div>
+        <div class="form oculto" data-motor="sqlite">
+          <label class="ancho">archivo de la base <small>ruta del .db o .sqlite; no pide usuario ni contraseña</small><input class="campo" name="sqlite.archivo" placeholder="C:\datos\mi_base.db"></label>
         </div>
         <div class="subtitulo">csv</div>
         <div class="form">
@@ -534,13 +575,23 @@ th.num{text-align:right}
         <div class="acciones" style="margin-top:10px"><button type="button" class="btn btn-suave btn-chico" id="btnBuscarClaude">volver a buscar</button></div>
         <details class="avanzado"><summary>opciones avanzadas <span class="tenue">(normalmente no hay que tocarlas)</span></summary>
         <div class="form">
-          <label class="ancho">dsn completo <small>solo si se usa un descriptor TNS completo; se ignoran host/puerto/servicio</small><input class="campo" name="oracle.dsn"></label>
-          <label>tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="oracle.timeout_minutos" inputmode="numeric"></label>
+          <label class="ancho" data-motor="oracle">dsn completo <small>solo si se usa un descriptor TNS completo; se ignoran host/puerto/servicio</small><input class="campo" name="oracle.dsn"></label>
+          <label data-motor="oracle">tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="oracle.timeout_minutos" inputmode="numeric"></label>
+          <label class="oculto" data-motor="postgresql">tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="postgresql.timeout_minutos" inputmode="numeric"></label>
+          <label class="oculto" data-motor="postgresql">sslmode <small>vacío = el predeterminado</small>
+            <select class="campo" name="postgresql.sslmode"><option value="">predeterminado</option><option value="disable">disable</option><option value="prefer">prefer</option><option value="require">require</option><option value="verify-full">verify-full</option></select></label>
+          <label class="oculto" data-motor="mysql">tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="mysql.timeout_minutos" inputmode="numeric"></label>
+          <label class="oculto" data-motor="sqlserver">tiempo máximo (min) <small>0 = sin límite</small><input class="campo" name="sqlserver.timeout_minutos" inputmode="numeric"></label>
+          <label class="oculto" data-motor="sqlserver">driver ODBC <small>vacío = el mejor instalado</small><input class="campo" name="sqlserver.driver" placeholder="ODBC Driver 18 for SQL Server"></label>
           <label>formato de fecha <input class="campo" name="salida.formato_fecha"></label>
           <label>filas por lote <small>más alto = más rápido en consultas grandes</small><input class="campo" name="salida.filas_por_lote" inputmode="numeric"></label>
-          <label>carpeta instant client <small>solo para modo thick</small><input class="campo" name="oracle.instant_client_dir"></label>
+          <label data-motor="oracle">carpeta instant client <small>solo para modo thick</small><input class="campo" name="oracle.instant_client_dir"></label>
           <label class="interruptor"><input type="checkbox" name="salida.encabezado"> incluir encabezados en el csv</label>
-          <label class="interruptor"><input type="checkbox" name="oracle.modo_thick"> modo thick (BD 11g o cifrado nativo)</label>
+          <label class="interruptor" data-motor="oracle"><input type="checkbox" name="oracle.modo_thick"> modo thick (BD 11g o cifrado nativo)</label>
+          <label class="interruptor oculto" data-motor="mysql"><input type="checkbox" name="mysql.ssl"> conectar con SSL</label>
+          <label class="interruptor oculto" data-motor="sqlserver"><input type="checkbox" name="sqlserver.cifrar"> cifrar la conexión</label>
+          <label class="interruptor oculto" data-motor="sqlserver"><input type="checkbox" name="sqlserver.confiar_certificado"> confiar en el certificado del servidor</label>
+          <label class="interruptor oculto" data-motor="sqlite"><input type="checkbox" name="sqlite.foreign_keys"> activar FOREIGN KEY <span class="tenue">(SQLite las trae apagadas)</span></label>
           <label class="interruptor ancho"><input type="checkbox" name="estadisticas.detalladas"> plan de ejecución con tiempos reales por paso <span class="tenue">(útil para optimizar; agrega algo de tiempo a la consulta)</span></label>
         </div></details>
         <div class="ola"></div>
@@ -555,7 +606,7 @@ th.num{text-align:right}
 <div class="velo oculto" id="veloClave" role="dialog" aria-modal="true" aria-labelledby="tituloClave">
   <div class="modal"><div>
     <h3 id="tituloClave">ingresar</h3>
-    <p class="tenue" style="text-align:center">Con tu usuario de Oracle.<br>No se guarda: al cerrar la herramienta se borra.</p>
+    <p class="tenue" style="text-align:center"><span id="textoClave">Con tu usuario de la base.</span><br>No se guarda: al cerrar la herramienta se borra.</p>
     <form id="formClave" autocomplete="off">
       <label class="tenue" style="display:block; margin-top:12px">usuario
         <input class="campo" id="inputUsuario" style="width:100%; margin-top:4px" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
@@ -712,11 +763,14 @@ async function cargarEstado() {
   if (c.faltan.length) {
     b.innerHTML = `<span class="punto falta"></span><span>✧ falta configurar la conexión</span>`;
   } else {
-    b.innerHTML = c.ingresado
-      ? `<span class="punto ok"></span><span>${esc(c.usuario)} @ ${esc(c.destino)} · <u>cambiar usuario</u></span>`
+    b.innerHTML = !c.necesita_clave
+      ? `<span class="punto ok"></span><span>${esc(c.nombre_motor)} · ${esc(c.destino)}</span>`
+      : c.ingresado
+      ? `<span class="punto ok"></span><span>${esc(c.nombre_motor)} · ${esc(c.usuario)} @ ${esc(c.destino)} · <u>cambiar usuario</u></span>`
       : `<span class="punto falta"></span><span>✧ ingresar con tu usuario</span>`;
   }
-  b.title = c.faltan.length ? "Completar los datos de conexión" : (c.ingresado ? "Salir y entrar con otro usuario" : "Ingresar con tu usuario de Oracle");
+  b.title = c.faltan.length ? "Completar los datos de conexión" : !c.necesita_clave ? "Cambiar la conexión en ajustes"
+    : (c.ingresado ? "Salir y entrar con otro usuario" : `Ingresar con tu usuario de ${c.nombre_motor}`);
   renderConsultas();
   pintarGithub(ESTADO.github);
   if (ESTADO.trabajo && ESTADO.trabajo.estado === "corriendo" && !POLL) {
@@ -997,7 +1051,7 @@ function htmlResultado(r) {
       ${htmlDiferencias(r.comparacion_anterior)}
       ${r.publicado_en ? '<div class="tenue">evidencia subida a github ✓</div>' : ""}
       <details><summary>datos técnicos</summary><div class="mono tenue" style="line-height:1.8">
-        hasta la 1ª fila: ${seg(r.tiempo_hasta_primera_fila_s)} · lecturas lógicas: ${num(r.lecturas_logicas)} · cpu: ${r.cpu_s == null ? "–" : seg(r.cpu_s)}<br>
+        hasta la 1ª fila: ${seg(r.tiempo_hasta_primera_fila_s)} · ${esc((ESTADO.conexion.etiquetas || {}).lecturas_logicas || "lecturas lógicas")}: ${num(r.lecturas_logicas)} · cpu: ${r.cpu_s == null ? "–" : seg(r.cpu_s)}<br>
         sql_id ${esc(r.sql_id || "–")} · plan ${esc(r.plan_hash_value || "–")} (${esc(r.tipo_plan || "–")})</div>
         ${r.advertencias && r.advertencias.length ? `<ul class="avisos">${r.advertencias.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
         <p class="tenue">El plan completo está en <b>plan_ejecucion.txt</b> dentro de la carpeta.</p></details>`;
@@ -1156,7 +1210,7 @@ async function prepararValidar(carpeta, n, boton) {
     <ul class="lista-respaldo">${plan.renombrar.map(o => `<li><b>${esc(o.nombre)}</b> → <b>${esc(o.respaldo)}</b>
       <span class="tenue">${esc(o.tipo === "TABLE" ? "" : o.tipo.toLowerCase())} ${esc(tamanoObj(o))}${(o.dependientes || []).length ? ` · y sus ${o.dependientes.length} índices/restricciones` : ""}</span></li>`).join("")}</ul>`;
   if (plan.borrar.length) h += `<p class="tenue">Se borra lo que dejó la vuelta anterior (las copias <b>_ANT</b> de la original se mantienen):</p>
-    <ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.nombre)}</b> <span class="tenue">${o.tipo === "TABLE" ? "queda en la papelera de Oracle" : esc(o.tipo.toLowerCase())}</span></li>`).join("")}</ul>`;
+    <ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.nombre)}</b> <span class="tenue">${o.tipo === "TABLE" ? esc(plan.texto_borrado || "se borra") : esc(o.tipo.toLowerCase())}</span></li>`).join("")}</ul>`;
   if ((it.modifica || []).length) h += `<p class="tenue" style="font-size:13px">Este script modifica datos (${esc(it.modifica.join(", ").toLowerCase())}); cada sentencia queda confirmada con commit.</p>`;
   h += `<p class="tenue" style="font-size:13px">Después eliges: <b>usar la optimizada</b> (se borran las _ANT y quedan sus tablas con el nombre original) o <b>dejar la original</b> (todo vuelve como estaba).</p>`;
   abrirRespaldo("antes de validar", h, plan.renombrar.length ? "sí, renombrar y validar" : "sí, validar", () => validar(carpeta, n, aceptados));
@@ -1174,7 +1228,7 @@ async function resolverRespaldo(accion) {
     ? `<p class="tenue">Las tablas de la optimizada (vuelta ${plan.vuelta}) se quedan con el nombre original.</p>`
     : `<p class="tenue">Se borra lo que creó la optimizada y lo de la original vuelve a su nombre: la base queda como la dejó la ejecución original.</p>`;
   if (accion === "confirmar" && distintas.length) h += `<div class="veredicto error" style="font-size:14px">Ojo: los CSV son iguales, pero estas tablas quedaron distintas a las de la original: ${esc(distintas.join(", "))}</div>`;
-  if (plan.borrar.length) h += `<p class="tenue">Se borra:</p><ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.mostrar)}</b> <span class="tenue">${o.tipo === "TABLE" ? "queda en la papelera de Oracle" : esc(o.tipo.toLowerCase()) + ", se borra definitivamente"}${o.motivo ? " · " + esc(o.motivo) : ""}</span></li>`).join("")}</ul>`;
+  if (plan.borrar.length) h += `<p class="tenue">Se borra:</p><ul class="lista-respaldo">${plan.borrar.map(o => `<li><b>${esc(o.mostrar)}</b> <span class="tenue">${o.tipo === "TABLE" && plan.papelera ? esc(plan.texto_borrado) : esc(o.tipo.toLowerCase()) + ", se borra definitivamente"}${o.motivo ? " · " + esc(o.motivo) : ""}</span></li>`).join("")}</ul>`;
   if (plan.renombrar.length) h += `<p class="tenue">Vuelve a su nombre:</p><ul class="lista-respaldo">${plan.renombrar.map(o => `<li><b>${esc(o.respaldo)}</b> → <b>${esc(o.nombre)}</b>${o.motivo ? ` <span class="tenue">${esc(o.motivo)}</span>` : ""}</li>`).join("")}</ul>`;
   if (plan.papelera) h += `<p class="tenue" style="font-size:13px">Las tablas borradas se pueden recuperar mientras sigan en la papelera de Oracle (FLASHBACK TABLE … TO BEFORE DROP).</p>`;
   if ((plan.avisos || []).length) h += `<ul class="avisos">${plan.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul>`;
@@ -1220,7 +1274,11 @@ function filaComp(nombre, a, b, fmt) {
   const cls = p === "" ? "" : (p < -2 ? "mejor" : (p > 2 ? "peor" : ""));
   return `<tr><td>${nombre}</td><td>${a == null ? "–" : fmt(a)}</td><td>${b == null ? "–" : fmt(b)}</td><td class="${cls}">${p === "" ? "–" : (p > 0 ? "+" : "") + p + " %"}</td></tr>`;
 }
+function etiquetasMotor() {
+  return (OPT_DATOS && OPT_DATOS.motor && OPT_DATOS.motor.etiquetas) || (ESTADO && ESTADO.conexion && ESTADO.conexion.etiquetas) || {};
+}
 function htmlComparacion(c) {
+  const E = etiquetasMotor();
   if (c.estado_ejecucion !== "OK") return `<div class="veredicto error">✕ la versión optimizada falló al ejecutarse</div><div class="error-txt">${esc(c.error_ejecucion || "")}</div>`;
   const a = c.original || {}, o = c.optimizada || {}, v = c.validacion || {};
   let h = v.equivalente
@@ -1228,13 +1286,14 @@ function htmlComparacion(c) {
     : `<div class="veredicto error">✕ no da el mismo resultado — no uses esta versión<br><small>${num(v.solo_en_original)} filas solo en la original · ${num(v.solo_en_optimizada)} solo en la optimizada${(v.diferencias_columnas || []).length ? " · columnas distintas" : ""}</small></div>`;
   h += `<table class="comp"><tr><th></th><th>original</th><th>optimizada</th><th>cambio</th></tr>
     ${filaComp("duración", a.duracion_s, o.duracion_s, seg)}
-    ${filaComp("lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
-    ${filaComp("cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>
-    <p class="tenue" style="font-size:13px">La original se midió antes; la caché de Oracle puede favorecer un poco a la segunda ejecución.</p>`;
+    ${filaComp(E.lecturas_logicas || "lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
+    ${filaComp(E.cpu_s || "cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>
+    <p class="tenue" style="font-size:13px">La original se midió antes; la caché de la base puede favorecer un poco a la segunda ejecución.</p>`;
   if ((v.advertencias || []).length) h += `<ul class="avisos">${v.advertencias.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
   return h;
 }
 function htmlComparacionScript(c) {
+  const E = etiquetasMotor();
   const partes = c.partes || [];
   const v = c.validacion || {}, sal = v.salidas || [], porSal = Object.fromEntries(sal.map(x => [x.etiqueta, x]));
   let h = "";
@@ -1244,8 +1303,8 @@ function htmlComparacionScript(c) {
   const a = c.original || {}, o = c.optimizada || {};
   if (c.estado_ejecucion === "OK") h += `<table class="comp"><tr><th>script completo</th><th>original</th><th>optimizado</th><th>cambio</th></tr>
     ${filaComp("duración total", a.duracion_s, o.duracion_s, seg)}
-    ${filaComp("lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
-    ${filaComp("cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>`;
+    ${filaComp(E.lecturas_logicas || "lecturas lógicas", a.lecturas_logicas, o.lecturas_logicas, num)}
+    ${filaComp(E.cpu_s || "cpu en el servidor", a.cpu_s, o.cpu_s, seg)}</table>`;
   if (partes.length) {
     h += `<table class="comp"><tr><th>sentencia</th><th>original</th><th>optimizada</th><th>cambio</th><th>salida</th></tr>`;
     for (const p of partes) {
@@ -1389,12 +1448,12 @@ async function probar(boton) {
     if (r.necesita_clave) { pedirClave(() => probar(boton)); return; }
     irA("ejecutar");
     TRAB = null; VISTA_OPT = null; $("#tituloPanel").textContent = "en curso";
-    $("#panelCurso").innerHTML = `<div class="tarjeta"><div class="cab-trabajo"><span class="etiqueta ok">conectado</span><strong>${esc(r.bd)}</strong><span class="tenue">Oracle ${esc(r.version)}</span></div>
+    $("#panelCurso").innerHTML = `<div class="tarjeta"><div class="cab-trabajo"><span class="etiqueta ok">conectado</span><strong>${esc(r.bd)}</strong><span class="tenue">${esc(r.motor || "")} ${esc(r.version)}</span></div>
       <p style="margin-top:8px">✧ todo listo para ejecutar consultas.</p>
       <details><summary>datos técnicos y permisos</summary>
       <p class="tenue">usuario ${esc(r.usuario)} · servidor ${esc(r.servidor || "–")}</p>
       <ul class="permisos">${r.permisos.map(x => `<li>${x.ok ? '<span class="etiqueta ok">ok</span>' : '<span class="etiqueta aviso">sin acceso</span>'} ${esc(x.nombre)}${x.detalle ? `<div class="tenue mono">${esc(x.detalle)}</div>` : ""}</li>`).join("")}</ul>
-      ${r.permisos.some(x => !x.ok) ? `<p class="tenue" style="margin-top:10px">Funciona igual. Para ver el plan <b>real</b>, pide al DBA permiso <span class="mono">SELECT</span> sobre las vistas marcadas (o el rol <span class="mono">SELECT_CATALOG_ROLE</span>).</p>` : ""}</details></div>`;
+      ${r.permisos.some(x => !x.ok) && r.ayuda ? `<p class="tenue" style="margin-top:10px">${esc(r.ayuda)}</p>` : ""}</details></div>`;
     aviso("Conexión OK ✧", "ok"); cargarEstado();
   } catch (x) {
     irA("ejecutar"); TRAB = null;
@@ -1407,6 +1466,7 @@ $("#btnProbar2").addEventListener("click", e => probar(e.currentTarget));
 /* ---------------- contraseña ---------------- */
 function pedirClave(despues) {
   accionTrasClave = despues || null;
+  $("#textoClave").textContent = `Con tu usuario de ${(ESTADO && ESTADO.conexion && ESTADO.conexion.nombre_motor) || "la base"}.`;
   $("#errorClave").classList.add("oculto"); $("#inputClave").value = "";
   $("#veloClave").classList.remove("oculto");
   setTimeout(() => ($("#inputUsuario").value ? $("#inputClave") : $("#inputUsuario")).focus(), 50);
@@ -1851,15 +1911,23 @@ async function cargarAjustes() {
   const c = await api("/api/config");
   for (const el of $("#formAjustes").querySelectorAll("[name]")) {
     const [s, k] = el.name.split("."); const v = (c[s] || {})[k] ?? "";
-    if (el.type === "checkbox") el.checked = SI(v);
-    else if (el.tagName === "SELECT") el.value = ["\\t","tab"].includes(v.trim().toLowerCase()) ? "tab" : (v.trim() || ",");
+    if (el.type === "radio") el.checked = el.value === (v.trim() || "oracle");
+    else if (el.type === "checkbox") el.checked = SI(v);
+    else if (el.tagName === "SELECT" && el.name === "salida.separador") el.value = ["\\t","tab"].includes(v.trim().toLowerCase()) ? "tab" : (v.trim() || ",");
     else el.value = v;
   }
+  mostrarMotor();
 }
+function mostrarMotor() {
+  const m = ($("#formAjustes [name='conexion.motor']:checked") || {}).value || "oracle";
+  document.querySelectorAll("#formAjustes [data-motor]").forEach(x => x.classList.toggle("oculto", !x.dataset.motor.split(" ").includes(m)));
+}
+document.querySelectorAll("#formAjustes [name='conexion.motor']").forEach(r => r.addEventListener("change", mostrarMotor));
 $("#formAjustes").addEventListener("submit", async e => {
   e.preventDefault();
   const datos = {};
   for (const el of e.target.querySelectorAll("[name]")) {
+    if (el.type === "radio" && !el.checked) continue;
     const [s, k] = el.name.split(".");
     (datos[s] ||= {})[k] = el.type === "checkbox" ? (el.checked ? "si" : "no") : el.value.trim();
   }
@@ -1880,7 +1948,7 @@ function irA(tab) {
 document.querySelectorAll(".pestana").forEach(b => b.addEventListener("click", () => irA(b.dataset.tab)));
 $("#estadoCon").addEventListener("click", async () => {
   const c = ESTADO?.conexion;
-  if (!c || c.faltan.length) return irA("ajustes");
+  if (!c || c.faltan.length || !c.necesita_clave) return irA("ajustes");
   if (c.ingresado) {
     try { await api("/api/salir", {}); } catch (x) { return aviso(x.message, "error"); }
     $("#inputUsuario").value = ""; await cargarEstado();

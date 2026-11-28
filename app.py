@@ -1,5 +1,5 @@
 """
-Aplicación de escritorio "Consultas Oracle".
+Aplicación de escritorio "Optimizador" (Oracle, PostgreSQL, MySQL/MariaDB, SQL Server o SQLite).
 Abre una ventana propia de Windows (no el navegador). Internamente usa un servidor local en 127.0.0.1
 con un puerto aleatorio, que solo esta ventana usa y que se apaga al cerrarla.
 """
@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import ejecutar_query as eq
+import motores as mt
 import optimizador as op
 import repositorio as rp
 import limpieza
@@ -31,8 +32,14 @@ HOSTS_OK: set[str] = set()
 VENTANA = None
 
 CAMPOS_CONFIG = {
+    "conexion": ["motor"],
     "oracle": ["host", "puerto", "service_name", "sid", "dsn", "modo_thick", "instant_client_dir",
                "timeout_minutos"],
+    "postgresql": ["host", "puerto", "base", "esquema", "sslmode", "timeout_minutos"],
+    "mysql": ["host", "puerto", "base", "ssl", "timeout_minutos"],
+    "sqlserver": ["host", "instancia", "puerto", "base", "autenticacion_windows", "driver", "cifrar",
+                  "confiar_certificado", "timeout_minutos"],
+    "sqlite": ["archivo", "foreign_keys"],
     "salida": ["separador", "decimal_coma", "formato_fecha", "encabezado", "filas_por_lote"],
     "estadisticas": ["detalladas", "notificar"],
     "optimizador": ["claude", "modelo"],
@@ -91,9 +98,8 @@ def resultado_ligero(r: dict) -> dict:
               "csv_bytes", "sql_id", "plan_hash_value", "tipo_plan", "carpeta", "error", "advertencias",
               "publicado_en", "tipo", "sentencia", "filas_afectadas", "etiqueta", "script", "comparacion_anterior"]
     d = {k: r.get(k) for k in claves}
-    es = r.get("estadisticas_sesion") or {}
-    d["lecturas_logicas"] = es.get("session logical reads")
-    d["cpu_s"] = es["CPU used by this session"] / 100 if "CPU used by this session" in es else None
+    mm = eq.metricas_de(r)
+    d["lecturas_logicas"], d["cpu_s"] = mm.get("lecturas_logicas"), mm.get("cpu_s")
     d["tiene_paquete"] = (Path(r["carpeta"]) / "para_optimizar.md").exists() if r.get("carpeta") else False
     d["script_paquete"] = bool(r.get("script")) and (Path(r["script"]) / "para_optimizar.md").exists()
     return d
@@ -166,7 +172,7 @@ def correr(t: Trabajo):
                             eq.log.warning("No se pudo subir a GitHub: %s", str(e).splitlines()[0])
                 if t.resultados:
                     ok = sum(r["estado"] == "OK" for r in t.resultados)
-                    _notificar(cfg, "Consultas Oracle terminadas",
+                    _notificar(cfg, "Consultas terminadas",
                                f"{ok} de {len(t.resultados)} OK" + ("" if ok == len(t.resultados) else " — revisa los errores"))
         t.estado = "terminado"
     except eq.NecesitaClave:
@@ -205,8 +211,9 @@ def iniciar(t: Trabajo) -> dict:
 def sentencias_que_modifican(p: Path) -> list[str]:
     """Tipos de sentencia del archivo que no son SELECT (para avisar antes de ejecutar)."""
     try:
-        partes = eq.dividir_sentencias(eq.leer_sql(p))
-        return sorted({eq.tipo_sentencia(q) for _, q in partes if not eq.es_consulta(q)})
+        m = mt.de_config(eq.leer_config())
+        partes = m.dividir(eq.leer_sql(p))
+        return sorted({m.tipo(q) for _, q in partes if not m.es_consulta(q)})
     except Exception:
         return []
 
@@ -310,8 +317,9 @@ def consultas_de_repo(nombre: str, rama: str) -> list[dict]:
         except UnicodeDecodeError:
             t = datos.decode("cp1252", errors="replace")
         try:
-            partes = eq.dividir_sentencias(t.replace("\r\n", "\n"))
-            _MODIFICA[sha] = sorted({eq.tipo_sentencia(q) for _, q in partes if not eq.es_consulta(q)})
+            m = mt.de_config(eq.leer_config())
+            partes = m.dividir(t.replace("\r\n", "\n"))
+            _MODIFICA[sha] = sorted({m.tipo(q) for _, q in partes if not m.es_consulta(q)})
         except Exception:
             _MODIFICA[sha] = []
     return [{"nombre": c["nombre"], "ruta": c["ruta"], "modifica": _MODIFICA.get(c["sha"], [])} for c in lista]
@@ -437,19 +445,21 @@ def estado_general() -> dict:
             consultas.append({"nombre": p.name, "modificado": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
                               "bytes": st.st_size, "ultima": ultima.get(p.name), "modifica": sentencias_que_modifican(p)})
         n_archivadas = len(list(archivadas_dir().glob("*.sql"))) if archivadas_dir().exists() else 0
-    o = cfg["oracle"]
-    usuario = eq.SESION["usuario"] or ""
+    motor = mt.de_config(cfg)
+    o = cfg[motor.clave]
+    pide = motor.necesita_clave(o)
+    usuario = (eq.SESION["usuario"] or "") if pide and eq.SESION["motor"] == motor.clave else ""
     gh = rp.estado(cfg, con_cuenta=False)
     gh["cuenta"] = cuenta_github()
     gh["pendientes"] = len(pendientes_github(cfg, hist)) if gh["conectado"] else 0
     return {
         "claude": claude_disponible(cfg), "ruta_claude": _CLAUDE.get("ruta", ""),
         "conexion": {
-            "faltan": eq.faltantes_config(cfg), "usuario": usuario,
-            "destino": o.get("dsn", "").strip() or f"{o.get('host', '').strip()}:{o.get('puerto', '1521').strip()}/"
-                       f"{o.get('service_name', '').strip() or o.get('sid', '').strip()}",
-            "ingresado": bool(eq.SESION["usuario"]),
+            "faltan": eq.faltantes_config(cfg), "usuario": usuario, "destino": motor.destino(o),
+            "ingresado": eq.sesion_activa(cfg), "necesita_clave": pide,
+            "motor": motor.clave, "nombre_motor": motor.nombre, "etiquetas": motor.ETIQUETAS,
         },
+        "motores": mt.lista(),
         "consultas": consultas,
         "fuente": {"repositorio": fuente[0], "rama": fuente[1]} if fuente else None, "error_fuente": error_fuente,
         "archivadas": n_archivadas,
@@ -761,17 +771,21 @@ class Manejador(BaseHTTPRequestHandler):
                     eq.CANCELAR.set()
                     if TRABAJO.con is not None:
                         try:
-                            TRABAJO.con.cancel()
+                            eq.motor_de(TRABAJO.con).cancelar(TRABAJO.con)
                         except Exception:
                             pass
                 return self._json({"ok": True})
 
             if ruta == "/api/ingresar":
                 usuario, clave = (datos.get("usuario") or "").strip(), datos.get("clave") or ""
-                if not usuario or not clave:
-                    return self._json({"error": "Escribe tu usuario y contraseña."}, 400)
                 cfg = eq.cargar_config()
-                eq.conectar(cfg, usuario, clave).close()   # queda en memoria solo si funciona
+                m = mt.de_config(cfg)
+                if m.necesita_clave(cfg[m.clave]):
+                    if not usuario or not clave:
+                        return self._json({"error": "Escribe tu usuario y contraseña."}, 400)
+                    eq.conectar(cfg, usuario, clave).close()   # queda en memoria solo si funciona
+                else:
+                    eq.conectar(cfg).close()
                 return self._json({"ok": True, "usuario": usuario})
 
             if ruta == "/api/buscar-claude":
@@ -791,7 +805,7 @@ class Manejador(BaseHTTPRequestHandler):
                 except eq.NecesitaClave:
                     return self._json({"necesita_clave": True})
                 try:
-                    return self._json(eq.probar_conexion(con))
+                    return self._json(eq.probar(con))
                 finally:
                     con.close()
 
@@ -1031,6 +1045,10 @@ def autoprueba():
     """Verifica que el .exe trae todo lo necesario. Escribe autoprueba.txt junto al .exe y termina."""
     L = []
     for nombre, f in [("oracledb", lambda: __import__("oracledb").__version__),
+                      ("psycopg (PostgreSQL)", lambda: __import__("psycopg").__version__),
+                      ("PyMySQL (MySQL/MariaDB)", lambda: __import__("pymysql").__version__),
+                      ("pyodbc (SQL Server)", lambda: __import__("pyodbc").version + " · drivers: "
+                       + ", ".join(d for d in __import__("pyodbc").drivers() if "SQL Server" in d)),
                                             ("pywebview", lambda: __import__("webview") and "ok"),
                       ("interfaz", lambda: f"{UI.stat().st_size} bytes"),
                       ("optimizador", lambda: f"{op.INSTRUCCIONES.exists()=}, {op.REGLAS.exists()=}"),

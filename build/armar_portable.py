@@ -76,7 +76,7 @@ def main():
             shutil.copy2(f, sp / f.name)
 
     # 3) la herramienta
-    for f in ("app.py", "ejecutar_query.py", "optimizador.py", "repositorio.py", "limpieza.py", "respaldo.py"):
+    for f in ("app.py", "ejecutar_query.py", "motores.py", "optimizador.py", "repositorio.py", "limpieza.py", "respaldo.py"):
         shutil.copy2(PRJ / f, APP / f)
     copiar_arbol(PRJ / "ui", APP / "ui")
     copiar_arbol(PRJ / "optimizador", APP / "optimizador")
