@@ -13,6 +13,31 @@ optimizada devuelva exactamente las mismas filas antes de proponerla. La evidenc
 > optimización de queries de una migración de datos con tablas de cientos de millones de filas; esta es una
 > versión genérica, sin datos ni configuración de ninguna empresa.
 
+## Instalar (Windows)
+
+Abre **PowerShell** (no hace falta como administrador) y pega:
+
+```powershell
+irm https://raw.githubusercontent.com/vaguzzel/optimizador/main/instalar.ps1 | iex
+```
+
+- Descarga la última versión desde [Releases](https://github.com/vaguzzel/optimizador/releases/latest), verifica
+  su SHA-256 y la deja en `%LOCALAPPDATA%\Programs\Optimizador`, con accesos «Optimizador» en el menú Inicio y el
+  escritorio.
+- No necesitas instalar Python: trae su propio Python oficial (firmado, así Windows no lo bloquea). Tampoco pide
+  administrador.
+- **Actualizar:** cierra la app y vuelve a pegar el mismo comando. Se reemplaza solo el programa: tus consultas,
+  salidas y ajustes se mantienen. La app avisa cuando hay una versión nueva.
+- **Desinstalar** (la carpeta va a la Papelera de reciclaje):
+  ```powershell
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vaguzzel/optimizador/main/instalar.ps1))) -Desinstalar
+  ```
+- **Sin PowerShell:** baja `Optimizador.zip` desde [Releases](https://github.com/vaguzzel/optimizador/releases/latest),
+  descomprímelo donde quieras y abre `Abrir Optimizador.bat`.
+
+Opcionales: [Claude Code](https://claude.com/claude-code) para optimizar, [GitHub CLI](https://cli.github.com) para
+subir la evidencia a GitHub y el «ODBC Driver 18 for SQL Server» de Microsoft si vas a usar SQL Server.
+
 ## Qué hace
 
 - **Ejecuta** consultas `.sql` o scripts completos (DDL, DML y bloques separados en sentencias, entendiendo la
@@ -60,8 +85,9 @@ optimizada devuelva exactamente las mismas filas antes de proponerla. La evidenc
   con autenticación de Windows no las piden).
 - Los datos (CSV y archivos con filas) nunca se suben si no se pide, y solo a un repositorio **privado** cuyo
   `.gitignore` lo permita. Hay un control final que aborta el commit si se preparó un archivo con datos.
-- Para compartirla en Windows hay una **versión portátil**: copia el Python oficial (firmado, así Smart App
-  Control no la bloquea), las librerías y la app en una carpeta con un `.bat` y un acceso directo.
+- Para instalarla en Windows hay una **versión portátil**: copia el Python oficial (firmado, así Smart App
+  Control no la bloquea), las librerías y la app en una carpeta con un `.bat` y un acceso directo. `instalar.ps1`
+  la descarga del último Release, verifica su SHA-256 y la instala o actualiza sin pedir administrador.
 
 ## Motores
 
@@ -89,7 +115,9 @@ Python 3.14 · python-oracledb · psycopg 3 · PyMySQL · pyodbc · sqlite3 · p
 frameworks · SQL de Oracle, PostgreSQL, MySQL/MariaDB, SQL Server y SQLite · Claude Code (modo headless) · Git y
 GitHub CLI · Pillow
 
-## Usarla
+## Usarla desde el código
+
+Para desarrollar o probar cambios (para usarla basta con [Instalar](#instalar-windows)).
 
 **Requisitos:** Windows 10 u 11, Python 3.14, acceso a una base Oracle, PostgreSQL, MySQL/MariaDB o SQL Server
 (o un archivo SQLite). Para SQL Server, el «ODBC Driver 18 for SQL Server» de Microsoft. Opcionales: [Claude Code](https://claude.com/claude-code)
@@ -110,8 +138,13 @@ python -m venv .venv
 4. En la pestaña **github**, inicia sesión y conecta un repositorio de evidencia (y, si quieres, el de
    queries de tu equipo).
 
-**Versión portátil para compartir:** `.venv\Scripts\python build\armar_portable.py` deja
-`dist\ConsultasOracle.zip`, lista para descomprimir y usar en otro PC sin instalar nada.
+**Publicar una versión:** `.venv\Scripts\python build\armar_portable.py --version vX.Y.Z` deja
+`dist\Optimizador.zip` y `dist\Optimizador.zip.sha256`. Esos dos archivos se suben a un Release con ese tag y desde ahí
+los toma `instalar.ps1`:
+
+```
+gh release create vX.Y.Z dist\Optimizador.zip dist\Optimizador.zip.sha256 --title "Optimizador vX.Y.Z" --notes "..."
+```
 
 ## Estructura
 
@@ -126,6 +159,7 @@ respaldo.py         scripts que crean tablas: renombrar a _ANT, comparar, confir
 optimizador/        instrucciones del agente y reglas de equivalencia de cada motor
 ui/                 interfaz (index.html) y su letra
 build/              versión portátil e ícono
+instalar.ps1        instalar, actualizar o desinstalar en Windows desde los Releases
 ```
 
 ## Créditos

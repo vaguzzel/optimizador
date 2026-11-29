@@ -18,6 +18,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+import urllib.request
 
 import ejecutar_query as eq
 import motores as mt
@@ -30,6 +31,38 @@ UI = eq.RECURSOS / "ui" / "index.html"
 CONSULTAS = eq.DATOS / "consultas"
 HOSTS_OK: set[str] = set()
 VENTANA = None
+REPO_PUBLICO = "vaguzzel/optimizador"
+COMANDO_INSTALAR = f"irm https://raw.githubusercontent.com/{REPO_PUBLICO}/main/instalar.ps1 | iex"
+VERSION = {"actual": None, "nueva": None}
+
+
+def version_actual() -> str | None:
+    p = eq.BASE / "VERSION"
+    try:
+        return p.read_text(encoding="ascii").strip() or None
+    except OSError:
+        return None
+
+
+def _num_version(v: str | None) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3]) or (0,)
+
+
+def buscar_version_nueva():
+    """Versión portátil: pregunta una vez a GitHub si hay un release más nuevo (sin token, 3 s como máximo).
+    No envía nada del usuario; si no hay internet, no pasa nada."""
+    VERSION["actual"] = version_actual()
+    if not eq.PORTATIL or not VERSION["actual"] or VERSION["actual"] == "dev":
+        return
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO_PUBLICO}/releases/latest",
+                                     headers={"User-Agent": "Optimizador", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            tag = json.loads(r.read()).get("tag_name")
+        if tag and _num_version(tag) > _num_version(VERSION["actual"]):
+            VERSION["nueva"] = tag
+    except Exception:
+        pass
 
 CAMPOS_CONFIG = {
     "conexion": ["motor"],
@@ -467,6 +500,7 @@ def estado_general() -> dict:
         "carpeta_salidas": str(eq.carpeta_salidas(cfg)),
         "github": gh,
         "respaldos": _respaldos(cfg),
+        "version": {**VERSION, "comando": COMANDO_INSTALAR},
         "trabajo": TRABAJO.resumen(len(TRABAJO.lineas)) if TRABAJO else None,
     }
 
@@ -999,7 +1033,8 @@ ICONO = eq.BASE / "build" / "icono.ico"
 def preparar_portatil(escritorio: str | None = None):
     """Versión portátil: la primera vez (o si se movió la carpeta) crea el acceso directo en el escritorio
     y oculta la carpeta _app, para que solo se vean el acceso directo, consultas y salidas.
-    Si ya hay un acceso directo "Consultas Oracle" que no es de una copia portátil, no lo toca."""
+    Si ya hay un acceso directo "Optimizador" que no es de una copia portátil, no lo toca.
+    (Si se instaló con instalar.ps1, el instalador ya creó los accesos y dejó la marca: aquí no se hace nada.)"""
     if not eq.PORTATIL or sys.platform != "win32":
         return
     marca = eq.BASE / "acceso_directo.txt"
@@ -1010,12 +1045,12 @@ def preparar_portatil(escritorio: str | None = None):
         pyw = Path(sys.executable).with_name("pythonw.exe")
         q = lambda x: str(x).replace("'", "''")
         d = f"'{q(escritorio)}'" if escritorio else "[Environment]::GetFolderPath('Desktop')"
-        ps = (f"$d = {d}; $p = Join-Path $d 'Consultas Oracle.lnk'; $w = New-Object -ComObject WScript.Shell; "
+        ps = (f"$d = {d}; $p = Join-Path $d 'Optimizador.lnk'; $w = New-Object -ComObject WScript.Shell; "
               "if ((Test-Path -LiteralPath $p) -and ($w.CreateShortcut($p).TargetPath -notlike '*\\_app\\python\\*')) { exit 0 }; "
               "$s = $w.CreateShortcut($p); "
               f"$s.TargetPath = '{q(pyw)}'; $s.Arguments = '\"{q(eq.BASE / 'app.py')}\"'; "
               f"$s.WorkingDirectory = '{q(eq.BASE)}'; $s.IconLocation = '{q(ICONO)}'; "
-              "$s.Description = 'Consultas Oracle'; $s.Save()")
+              "$s.Description = 'Optimizador'; $s.Save()")
         subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=30, capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         subprocess.run(["attrib", "+h", str(eq.BASE)], capture_output=True,
@@ -1028,11 +1063,12 @@ def preparar_portatil(escritorio: str | None = None):
 def main():
     global VENTANA
     threading.Thread(target=preparar_portatil, daemon=True).start()
+    threading.Thread(target=buscar_version_nueva, daemon=True).start()
     import webview
     if sys.platform == "win32":
         try:  # agrupa la ventana con su propio ícono en la barra de tareas, separada de otros Python
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ConsultasOracle.App")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Optimizador.App")
         except Exception:
             pass
     puerto = iniciar_servidor(0)

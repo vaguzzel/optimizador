@@ -359,6 +359,12 @@ th.num{text-align:right}
 .toast.error{border-left-color:var(--error)} .toast.ok{border-left-color:var(--ok)}
 .pie{text-align:center; padding:4px 16px 22px; font-size:13px; color:var(--tinta-3)}
 .pie a{color:var(--tinta-2); cursor:pointer; text-decoration:underline; text-decoration-color:var(--tinta-4)}
+.version-nueva{margin:0 0 6px}
+.version-nueva .etiqueta{margin-right:4px}
+.actualizar{max-width:640px; margin:8px auto 2px; text-align:left; padding:10px 14px; border-radius:var(--radio);
+  background:var(--papel-2); border:1px solid var(--linea)}
+.actualizar code{display:block; margin:6px 0; padding:8px 10px; border-radius:var(--radio-chico); background:#fff;
+  border:1px solid var(--linea); font-family:var(--mono); font-size:12px; color:var(--tinta); user-select:all; overflow-wrap:anywhere}
 
 @media (max-width:860px){
   .dos-col{grid-template-columns:minmax(0,1fr)}
@@ -599,7 +605,17 @@ th.num{text-align:right}
       </form>
     </section>
 
-    <footer class="pie">✧ todo se guarda en <a id="lnkSalidas">la carpeta de salidas</a> · funciona con la VPN activa o en la red de la empresa ✧</footer>
+    <footer class="pie">
+      <div class="version-nueva oculto" id="versionNueva">
+        <span class="etiqueta lila" id="txtVersionNueva">versión nueva</span> hay una versión nueva del Optimizador · <a id="lnkActualizar">cómo actualizar</a>
+        <div class="actualizar oculto" id="panelActualizar">
+          Cierra el Optimizador, abre <b>PowerShell</b> y pega:
+          <code id="cmdActualizar"></code>
+          <div class="acciones"><button class="btn btn-suave btn-chico" id="btnCopiarActualizar" type="button">copiar</button>
+            <span class="tenue" style="font-size:12px">Se reemplaza solo el programa: tus consultas, salidas y ajustes se mantienen.</span></div>
+        </div>
+      </div>
+      ✧ todo se guarda en <a id="lnkSalidas">la carpeta de salidas</a> · funciona con la VPN activa o en la red de la empresa ✧</footer>
   </div>
 </main>
 
@@ -773,6 +789,13 @@ async function cargarEstado() {
     : (c.ingresado ? "Salir y entrar con otro usuario" : `Ingresar con tu usuario de ${c.nombre_motor}`);
   renderConsultas();
   pintarGithub(ESTADO.github);
+  const ver = ESTADO.version || {};
+  $("#versionNueva").classList.toggle("oculto", !ver.nueva);
+  if (ver.nueva) {
+    $("#txtVersionNueva").textContent = ver.nueva;
+    $("#cmdActualizar").textContent = ver.comando;
+    $("#versionNueva").title = `tienes ${ver.actual || "una versión anterior"}`;
+  }
   if (ESTADO.trabajo && ESTADO.trabajo.estado === "corriendo" && !POLL) {
     if (ESTADO.trabajo.tipo !== "ejecucion" && !VISTA_OPT) { VISTA_OPT = ESTADO.trabajo.carpeta; cargarOptimizacion(); }
     DESDE = 0; TRAB = null; seguir();
@@ -1946,6 +1969,13 @@ function irA(tab) {
   try { localStorage.setItem("pestana", tab); } catch {}
 }
 document.querySelectorAll(".pestana").forEach(b => b.addEventListener("click", () => irA(b.dataset.tab)));
+$("#lnkActualizar").addEventListener("click", () => $("#panelActualizar").classList.toggle("oculto"));
+$("#btnCopiarActualizar").addEventListener("click", async () => {
+  const t = $("#cmdActualizar").textContent;
+  try { await navigator.clipboard.writeText(t); aviso("Comando copiado ✧", "ok"); }
+  catch { const r = document.createRange(); r.selectNodeContents($("#cmdActualizar")); getSelection().removeAllRanges(); getSelection().addRange(r);
+          aviso("Selecciónalo y cópialo con Ctrl+C", "error"); }
+});
 $("#estadoCon").addEventListener("click", async () => {
   const c = ESTADO?.conexion;
   if (!c || c.faltan.length || !c.necesita_clave) return irA("ajustes");

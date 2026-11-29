@@ -1,18 +1,21 @@
 """
-Arma la versión portátil para compartir:  dist/ConsultasOracle/  y  dist/ConsultasOracle.zip
+Arma la versión portátil para compartir:  dist/Optimizador/, dist/Optimizador.zip y dist/Optimizador.zip.sha256
 
-    ConsultasOracle/
-        Abrir Consultas Oracle.bat   <- lo único que hay que abrir (la 1ª vez crea el acceso directo en el escritorio)
+    Optimizador/
+        Abrir Optimizador.bat        <- abre la app (la 1ª vez crea el acceso directo en el escritorio)
         README.md                    <- instrucciones completas
         config.ini                   <- conexión a la base (sin usuario ni contraseña)
         consultas/                   <- aquí van los .sql
-        _app/                        <- código + Python propio (se oculta solo al primer uso)
+        _app/                        <- código + Python propio (se oculta solo al primer uso); _app/VERSION
 
 Usa una copia del Python oficial instalado en este PC (firmado por la Python Software Foundation, así
 Windows no lo bloquea) y las librerías del entorno .venv. No descarga nada.
+El .zip y su .sha256 son lo que se publica en Releases; instalar.ps1 los descarga y verifica.
 
-Uso:  .venv\\Scripts\\python.exe build\\armar_portable.py
+Uso:  .venv\\Scripts\\python.exe build\\armar_portable.py --version v1.1.0
 """
+import argparse
+import hashlib
 import re
 import shutil
 import subprocess
@@ -21,7 +24,8 @@ from pathlib import Path
 
 PRJ = Path(__file__).resolve().parent.parent
 DIST = PRJ / "dist"
-DEST = DIST / "ConsultasOracle"
+NOMBRE = "Optimizador"
+DEST = DIST / NOMBRE
 APP = DEST / "_app"
 PY = APP / "python"
 VENV_SP = PRJ / ".venv" / "Lib" / "site-packages"
@@ -42,7 +46,15 @@ def copiar_arbol(origen: Path, destino: Path, ignorar=None):
     shutil.copytree(origen, destino, ignore=ignorar, dirs_exist_ok=True)
 
 
+def version_por_defecto() -> str:
+    r = subprocess.run(["git", "describe", "--tags", "--abbrev=0"], capture_output=True, text=True, cwd=PRJ)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else "dev"
+
+
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--version", default=None, help="versión del release, p. ej. v1.1.0 (por defecto, el último tag)")
+    version = ap.parse_args().version or version_por_defecto()
     if DEST.exists():
         subprocess.run(["attrib", "-h", str(APP)], capture_output=True)
         shutil.rmtree(DEST)
@@ -82,6 +94,7 @@ def main():
     copiar_arbol(PRJ / "optimizador", APP / "optimizador")
     (APP / "build").mkdir()
     shutil.copy2(PRJ / "build" / "icono.ico", APP / "build" / "icono.ico")
+    (APP / "VERSION").write_text(version + "\n", encoding="ascii")
 
     # 4) lo que ve el usuario
     cfg = (PRJ / "config.ini").read_text(encoding="utf-8")
@@ -92,23 +105,27 @@ def main():
     (DEST / "config.ini").write_text(cfg, encoding="utf-8")
     (DEST / "consultas").mkdir()
     shutil.copy2(PRJ / "README.md", DEST / "README.md")
-    (DEST / "Abrir Consultas Oracle.bat").write_bytes(BAT.encode("ascii"))
+    (DEST / f"Abrir {NOMBRE}.bat").write_bytes(BAT.encode("ascii"))
 
     # 5) precompilar (abre más rápido) y probar que todo carga con el Python copiado
     py = PY / "python.exe"
     subprocess.run([str(py), "-m", "compileall", "-q", "-j", "0", str(APP)], capture_output=True)
-    r = subprocess.run([str(py), "-c", "import sys; sys.path.insert(0, r'%s'); import app, oracledb, webview, "
-                        "webview.platforms.winforms; import ejecutar_query as eq; "
-                        "print('PRUEBA OK', eq.PORTATIL, eq.CONFIG, oracledb.__version__)" % APP],
+    r = subprocess.run([str(py), "-c", "import sys; sys.path.insert(0, r'%s'); import app, oracledb, psycopg, pymysql, pyodbc, "
+                        "webview, webview.platforms.winforms; import ejecutar_query as eq; "
+                        "print('PRUEBA OK', eq.PORTATIL, eq.CONFIG, oracledb.__version__, psycopg.__version__, "
+                        "pymysql.__version__, pyodbc.version)" % APP],
                        capture_output=True, text=True, cwd=str(DIST))
     print((r.stdout + r.stderr).strip()[-1500:])
     if "PRUEBA OK" not in r.stdout:
         sys.exit("La prueba de la copia portátil falló.")
 
     # 6) zip
-    zip_ = shutil.make_archive(str(DIST / "ConsultasOracle"), "zip", DIST, "ConsultasOracle")
+    zip_ = Path(shutil.make_archive(str(DIST / NOMBRE), "zip", DIST, NOMBRE))
+    h = hashlib.sha256(zip_.read_bytes()).hexdigest()
+    (DIST / f"{zip_.name}.sha256").write_text(f"{h}  {zip_.name}\n", encoding="ascii")
     tam = sum(f.stat().st_size for f in DEST.rglob("*") if f.is_file())
-    print(f"Listo: {DEST}  ({tam / 1e6:.0f} MB)\n       {zip_}  ({Path(zip_).stat().st_size / 1e6:.0f} MB)")
+    print(f"Listo ({version}): {DEST}  ({tam / 1e6:.0f} MB)\n       {zip_}  ({zip_.stat().st_size / 1e6:.0f} MB)"
+          f"\n       sha256 {h}")
 
 
 if __name__ == "__main__":
